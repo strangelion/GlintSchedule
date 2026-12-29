@@ -304,7 +304,10 @@ fun PureScheduleNavHost(viewModel: MainViewModel) {
                         )
                     }
                     composable("settings_appearance") {
-                        AppearanceSettingsScreen(onBack = { navController.popBackStack() })
+                        AppearanceSettingsScreen(
+                            onApplyPaletteToCourses = viewModel::applyPaletteToAllCourses,
+                            onBack = { navController.popBackStack() }
+                        )
                     }
                     composable("settings_island") {
                         IslandReminderSettingsScreen(

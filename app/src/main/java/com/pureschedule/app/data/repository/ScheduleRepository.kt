@@ -188,6 +188,18 @@ class ScheduleRepository(
         onScheduleMutated()
     }
 
+    suspend fun applyPaletteToAllCourses(paletteHexes: List<String>): Int {
+        if (paletteHexes.isEmpty()) return 0
+        val all = db.courseDao().getAllWithSessions()
+        if (all.isEmpty()) return 0
+        all.forEachIndexed { idx, cws ->
+            val color = paletteHexes[idx % paletteHexes.size]
+            db.courseDao().updateColorForCourses(listOf(cws.course.id), color)
+        }
+        onScheduleMutated()
+        return all.size
+    }
+
     suspend fun batchUpdateOverride(ids: List<Long>, override: Boolean) {
         if (ids.isEmpty()) return
         db.courseDao().updateOverrideForCourses(ids, override)

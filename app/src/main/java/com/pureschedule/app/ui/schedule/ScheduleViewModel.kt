@@ -124,6 +124,13 @@ class MainViewModel(val container: AppContainer) : ViewModel() {
         }
     }
 
+    fun applyPaletteToAllCourses(paletteHexes: List<String>) {
+        viewModelScope.launch {
+            val count = repo.applyPaletteToAllCourses(paletteHexes)
+            emitMessage(if (count > 0) "已将新配色应用到全部 $count 门课程" else "当前暂无课程可更新配色")
+        }
+    }
+
     fun batchShiftWeeks(ids: List<Long>, delta: Int) {
         viewModelScope.launch {
             repo.batchShiftWeeks(ids, delta)

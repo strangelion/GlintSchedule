@@ -35,6 +35,7 @@ import com.pureschedule.app.ui.theme.LocalPureColors
 import com.pureschedule.app.ui.theme.PureCard
 import com.pureschedule.app.ui.theme.PureHeaderBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -46,7 +47,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.pureschedule.app.data.db.CourseWithSessions
+import com.pureschedule.app.data.prefs.ThemePrefs
 import com.pureschedule.app.ui.theme.CourseColorPalette
+import com.pureschedule.app.ui.theme.PureColorWheelDialog
 import com.pureschedule.app.ui.theme.parseCourseColor
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -148,26 +151,16 @@ fun BatchEditScreen(
     }
 
     if (showColorDialog) {
-        AlertDialog(
-            onDismissRequest = { showColorDialog = false },
-            title = { Text("选择批量颜色") },
-            text = {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    CourseColorPalette.forEach { hex ->
-                        Box(
-                            modifier = Modifier
-                                .size(34.dp)
-                                .clip(CircleShape)
-                                .background(parseCourseColor(hex))
-                                .clickable {
-                                    onUpdateColor(selectedIds.toList(), hex)
-                                    showColorDialog = false
-                                }
-                        )
-                    }
-                }
-            },
-            confirmButton = { TextButton(onClick = { showColorDialog = false }) { Text("关闭") } }
+        val customPalette by ThemePrefs.customPaletteHexes.collectAsState()
+        PureColorWheelDialog(
+            title = "选择批量颜色",
+            initialHex = customPalette.firstOrNull() ?: "#2563EB",
+            quickSwatches = customPalette,
+            onDismiss = { showColorDialog = false },
+            onConfirm = { hex ->
+                onUpdateColor(selectedIds.toList(), hex)
+                showColorDialog = false
+            }
         )
     }
 }

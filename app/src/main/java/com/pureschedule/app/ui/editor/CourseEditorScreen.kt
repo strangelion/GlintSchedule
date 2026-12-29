@@ -64,8 +64,11 @@ import com.pureschedule.app.ui.automation.PostClassRuleEditor
 import com.pureschedule.app.ui.automation.PreClassRuleEditor
 import com.pureschedule.app.ui.automation.SwitchRow
 import com.pureschedule.app.ui.schedule.AppUiState
+import com.pureschedule.app.data.prefs.ThemePrefs
 import com.pureschedule.app.ui.theme.CourseColorPalette
+import com.pureschedule.app.ui.theme.PureColorWheelDialog
 import com.pureschedule.app.ui.theme.parseCourseColor
+import androidx.compose.runtime.collectAsState
 import com.pureschedule.app.util.WeekMaskUtils
 import com.pureschedule.app.util.WeekMode
 
@@ -163,6 +166,8 @@ fun CourseEditorScreen(
     }
 
     val colors = LocalPureColors.current
+    val customPalette by ThemePrefs.customPaletteHexes.collectAsState()
+    var showColorWheel by remember { mutableStateOf(false) }
     Column(modifier = Modifier.fillMaxSize().background(colors.canvas)) {
         PureHeaderBar(
             title = if (existingCourse == null) "新建课程" else "编辑课程",
@@ -255,12 +260,12 @@ fun CourseEditorScreen(
                         checked = isUnscheduled,
                         onCheckedChange = { isUnscheduled = it }
                     )
-                    Text("课程卡片颜色", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("课程卡片颜色（${colorHex.uppercase()}）", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        CourseColorPalette.forEach { hex ->
+                        (customPalette.ifEmpty { CourseColorPalette }).forEach { hex ->
                             val selected = hex.equals(colorHex, ignoreCase = true)
                             Box(
                                 modifier = Modifier
@@ -275,6 +280,20 @@ fun CourseEditorScreen(
                                     .clickable { colorHex = hex }
                             )
                         }
+                        PureSelectablePill(
+                            label = "色轮自选",
+                            selected = false,
+                            onClick = { showColorWheel = true }
+                        )
+                    }
+                    if (showColorWheel) {
+                        PureColorWheelDialog(
+                            title = "自定义课程颜色",
+                            initialHex = colorHex,
+                            quickSwatches = customPalette,
+                            onDismiss = { showColorWheel = false },
+                            onConfirm = { picked -> colorHex = picked }
+                        )
                     }
                 }
             }

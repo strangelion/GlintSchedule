@@ -8,11 +8,14 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 import com.pureschedule.app.data.prefs.AppThemeMode
+import com.pureschedule.app.data.prefs.ThemePrefs
 
 /**
  * Custom non-Google minimalist palette:
@@ -142,7 +145,20 @@ fun PureScheduleTheme(
         AppThemeMode.LIGHT -> false
         AppThemeMode.DARK -> true
     }
-    val pureColors = if (useDark) ObsidianDark else PorcelainLight
+    val accentOverrideHex by ThemePrefs.accentColorHex.collectAsState()
+    val canvasOverrideHex by ThemePrefs.customCanvasHex.collectAsState()
+    val baseColors = if (useDark) ObsidianDark else PorcelainLight
+    val customAccent = accentOverrideHex?.let { hex ->
+        runCatching { Color(android.graphics.Color.parseColor(hex)) }.getOrNull()
+    }
+    val customCanvas = canvasOverrideHex?.let { hex ->
+        runCatching { Color(android.graphics.Color.parseColor(hex)) }.getOrNull()
+    }
+    val pureColors = baseColors.copy(
+        accent = customAccent ?: baseColors.accent,
+        accentSoft = customAccent?.copy(alpha = if (useDark) 0.22f else 0.12f) ?: baseColors.accentSoft,
+        canvas = customCanvas ?: baseColors.canvas
+    )
 
     val view = LocalView.current
     if (!view.isInEditMode) {

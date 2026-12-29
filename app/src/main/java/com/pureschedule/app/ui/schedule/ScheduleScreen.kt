@@ -71,6 +71,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -85,9 +86,11 @@ import androidx.compose.ui.unit.sp
 import com.pureschedule.app.data.db.CourseTaskEntity
 import com.pureschedule.app.data.db.CourseWithSessions
 import com.pureschedule.app.data.prefs.ThemePrefs
+import com.pureschedule.app.data.prefs.WallpaperType
 import com.pureschedule.app.engine.ResolvedClassInstance
 import com.pureschedule.app.engine.ScheduleCalculator
 import com.pureschedule.app.model.TaskTriggerPhase
+import com.pureschedule.app.ui.theme.CourseCardStyle
 import com.pureschedule.app.ui.theme.LocalDockVisible
 import com.pureschedule.app.ui.theme.LocalPureColors
 import com.pureschedule.app.ui.theme.PureCard
@@ -149,17 +152,34 @@ fun ScheduleScreen(
         animationSpec = spring(dampingRatio = 0.82f, stiffness = 420f),
         label = "fab_bottom_pad"
     )
+    val wallpaperType by ThemePrefs.wallpaperType.collectAsState()
     val wallpaperPath by ThemePrefs.wallpaperPath.collectAsState()
+    val videoWallpaperPath by ThemePrefs.videoWallpaperPath.collectAsState()
     val wallpaperVersion by ThemePrefs.wallpaperVersion.collectAsState()
     val wallpaperDimAlpha by ThemePrefs.wallpaperDimAlpha.collectAsState()
-    val wallpaperBitmap = remember(wallpaperPath, wallpaperVersion) {
-        wallpaperPath?.let { path ->
-            runCatching { BitmapFactory.decodeFile(path)?.asImageBitmap() }.getOrNull()
-        }
+    val wallpaperBitmap = remember(wallpaperType, wallpaperPath, wallpaperVersion) {
+        if (wallpaperType == WallpaperType.IMAGE) {
+            wallpaperPath?.let { path ->
+                runCatching { BitmapFactory.decodeFile(path)?.asImageBitmap() }.getOrNull()
+            }
+        } else null
     }
+    val hasActiveWallpaper = (wallpaperType == WallpaperType.IMAGE && wallpaperBitmap != null) ||
+        (wallpaperType == WallpaperType.VIDEO && !videoWallpaperPath.isNullOrBlank())
 
     Box(modifier = Modifier.fillMaxSize()) {
-        if (wallpaperBitmap != null && !todayMode) {
+        if (!todayMode && wallpaperType == WallpaperType.VIDEO && !videoWallpaperPath.isNullOrBlank()) {
+            VideoWallpaperLayer(
+                videoPath = videoWallpaperPath!!,
+                reloadKey = wallpaperVersion,
+                modifier = Modifier.fillMaxSize()
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(colors.canvas.copy(alpha = wallpaperDimAlpha))
+            )
+        } else if (!todayMode && wallpaperBitmap != null) {
             Image(
                 bitmap = wallpaperBitmap,
                 contentDescription = null,
@@ -250,7 +270,7 @@ fun ScheduleScreen(
                     WeeklyTimetableGrid(
                         weekNumber = weekNum,
                         state = state,
-                        hasWallpaper = wallpaperBitmap != null,
+                        hasWallpaper = hasActiveWallpaper,
                         onCourseClick = { selectedInstance = it },
                         onEmptyCellClick = { day, section -> onAddCourse(day, section) },
                         onJumpToWeek = { targetWeek ->
@@ -446,6 +466,14 @@ private fun WeeklyTimetableGrid(
     val colors = LocalPureColors.current
     val rowHeightPref by ThemePrefs.rowHeightDp.collectAsState()
     val cornerRadiusPref by ThemePrefs.cardCornerRadiusDp.collectAsState()
+    val cardStyle by ThemePrefs.cardStyle.collectAsState()
+    val cardOpacity by ThemePrefs.cardOpacity.collectAsState()
+    val cardGapDp by ThemePrefs.cardGapDp.collectAsState()
+    val fontScale by ThemePrefs.fontScale.collectAsState()
+    val showGridLines by ThemePrefs.showGridLines.collectAsState()
+    val showCardStripe by ThemePrefs.showCardStripe.collectAsState()
+    val showTeacherOnCard by ThemePrefs.showTeacherOnCard.collectAsState()
+    val showLocationOnCard by ThemePrefs.showLocationOnCard.collectAsState()
     val showNonCurrentWeek by ThemePrefs.showNonCurrentWeek.collectAsState()
     val dockVisible = LocalDockVisible.current
     val hintBottomPad by animateDpAsState(
@@ -482,9 +510,9 @@ private fun WeeklyTimetableGrid(
     }
     val today = LocalDate.now()
     val rowHeight = rowHeightPref.dp
-    val cardShape = RoundedCornerShape(cornerRadiusPref.dp)
     val timeColWidth = 42.dp
-    val stripBg = if (hasWallpaper) colors.card.copy(alpha = 0.72f) else colors.card
+    val stripBg = if (hasWallpaper) colors.card.copy(alpha = 0.68f) else colors.card
+    val gridLineColor = if (showGridLines) colors.border.copy(alpha = if (hasWallpaper) 0.25f else 0.42f) else Color.Transparent
 
     Box(modifier = Modifier.fillMaxSize()) {
     Column(modifier = Modifier.fillMaxSize().background(if (hasWallpaper) Color.Transparent else colors.canvas)) {
@@ -549,7 +577,7 @@ private fun WeeklyTimetableGrid(
                         modifier = Modifier
                             .height(rowHeight)
                             .fillMaxWidth()
-                            .border(0.3.dp, colors.border.copy(alpha = 0.45f)),
+                            .border(0.3.dp, gridLineColor),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center
                     ) {
@@ -600,7 +628,7 @@ private fun WeeklyTimetableGrid(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(rowHeight)
-                                    .border(0.3.dp, colors.border.copy(alpha = 0.4f))
+                                    .border(0.3.dp, gridLineColor)
                                     .clickable { onEmptyCellClick(day, sec) }
                             )
                         }
@@ -611,97 +639,37 @@ private fun WeeklyTimetableGrid(
                         val start = inst.session.startSection.coerceIn(1, maxSection)
                         val end = inst.session.endSection.coerceIn(start, maxSection)
                         val span = end - start + 1
-                        val topOffset = rowHeight * (start - 1) + 2.dp
-                        val cardHeight = rowHeight * span - 4.dp
+                        val gap = cardGapDp.dp
+                        val topOffset = rowHeight * (start - 1) + gap
+                        val cardHeight = (rowHeight * span - gap * 2).coerceAtLeast(24.dp)
                         val laneWidth = colWidth / slot.laneCount
                         val leftOffset = laneWidth * slot.laneIndex
                         val isOffWeek = inst.isNonCurrentWeek
-                        val baseColor = if (isOffWeek) colors.textMuted else parseCourseColor(inst.course.colorHex)
-                        val bgAlpha = when {
-                            isOffWeek -> if (colors.isDark) 0.16f else 0.10f
-                            hasWallpaper -> if (colors.isDark) 0.36f else 0.24f
-                            else -> if (colors.isDark) 0.24f else 0.14f
-                        }
-                        val stripeColor = if (isOffWeek) colors.textMuted.copy(alpha = 0.45f) else baseColor
                         val hasCustomRule = !isOffWeek && inst.course.overrideAutomation
                         val hasTask = !isOffWeek && state.tasks.any { it.courseId == inst.course.id && !it.completed }
 
-                        Row(
+                        CourseGridCard(
+                            name = inst.course.name,
+                            location = if (showLocationOnCard) inst.effectiveLocation else "",
+                            teacher = if (showTeacherOnCard) inst.effectiveTeacher else "",
+                            badgeText = inst.badgeText,
+                            baseColor = if (isOffWeek) colors.textMuted else parseCourseColor(inst.course.colorHex),
+                            style = cardStyle,
+                            cornerRadiusDp = cornerRadiusPref,
+                            opacity = if (isOffWeek) 0.48f else cardOpacity,
+                            fontScale = fontScale * (if (slot.laneCount > 1) 0.88f else 1f),
+                            showStripe = showCardStripe,
+                            isOffWeek = isOffWeek,
+                            hasDot = hasCustomRule || hasTask,
+                            dotColor = if (hasCustomRule) colors.warning else parseCourseColor(inst.course.colorHex),
+                            maxNameLines = if (span >= 2) 4 else 2,
                             modifier = Modifier
                                 .width(laneWidth)
                                 .height(cardHeight)
                                 .offset(x = leftOffset, y = topOffset)
-                                .padding(horizontal = 1.dp)
-                                .clip(cardShape)
-                                .background(baseColor.copy(alpha = bgAlpha))
-                                .border(
-                                    0.7.dp,
-                                    if (isOffWeek) colors.border.copy(alpha = 0.6f) else baseColor.copy(alpha = 0.32f),
-                                    cardShape
-                                )
+                                .padding(horizontal = gap * 0.7f)
                                 .clickable { onCourseClick(inst) }
-                        ) {
-                            // Crisp 3dp solid left accent stripe
-                            Box(
-                                modifier = Modifier
-                                    .width(if (slot.laneCount > 1) 2.5.dp else 3.dp)
-                                    .fillMaxHeight()
-                                    .background(stripeColor)
-                            )
-                            Box(modifier = Modifier.weight(1f).fillMaxHeight().padding(horizontal = if (slot.laneCount > 1) 2.5.dp else 4.dp, vertical = 3.dp)) {
-                                Column(
-                                    modifier = Modifier.fillMaxSize(),
-                                    verticalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Column {
-                                        inst.badgeText?.let { badge ->
-                                            Text(
-                                                text = badge,
-                                                color = if (isOffWeek) colors.textMuted else baseColor,
-                                                fontSize = 8.sp,
-                                                fontWeight = FontWeight.Bold
-                                            )
-                                        }
-                                        Text(
-                                            text = inst.course.name,
-                                            color = when {
-                                                isOffWeek -> colors.textMuted.copy(alpha = 0.72f)
-                                                colors.isDark -> Color(0xFFF2F6FA)
-                                                else -> baseColor
-                                            },
-                                            fontSize = if (slot.laneCount > 1) 9.sp else 10.5.sp,
-                                            lineHeight = if (slot.laneCount > 1) 11.sp else 12.5.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            maxLines = if (span >= 2) 4 else 2,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                    if (inst.effectiveLocation.isNotBlank()) {
-                                        Text(
-                                            text = inst.effectiveLocation,
-                                            color = when {
-                                                isOffWeek -> colors.textMuted.copy(alpha = 0.56f)
-                                                colors.isDark -> Color(0xFFCAD4E0)
-                                                else -> colors.textSecondary
-                                            },
-                                            fontSize = if (slot.laneCount > 1) 8.sp else 9.sp,
-                                            lineHeight = if (slot.laneCount > 1) 9.5.sp else 10.5.sp,
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                }
-                                if (hasCustomRule || hasTask) {
-                                    Box(
-                                        modifier = Modifier
-                                            .align(Alignment.TopEnd)
-                                            .size(5.dp)
-                                            .clip(CircleShape)
-                                            .background(if (hasCustomRule) colors.warning else baseColor)
-                                    )
-                                }
-                            }
-                        }
+                        )
                     }
                 }
             }
@@ -741,6 +709,178 @@ private data class PlacedClassSlot(
     val laneIndex: Int,
     val laneCount: Int
 )
+
+/**
+ * Refined, customizable timetable course card supporting 4 distinct visual styles:
+ * GLASS (琉璃磨砂), SOFT (柔彩渐变), SOLID (鲜明纯色), OUTLINE (极简线框).
+ */
+@Composable
+fun CourseGridCard(
+    name: String,
+    location: String,
+    teacher: String,
+    badgeText: String?,
+    baseColor: Color,
+    style: CourseCardStyle,
+    cornerRadiusDp: Int,
+    opacity: Float,
+    fontScale: Float,
+    showStripe: Boolean,
+    modifier: Modifier = Modifier,
+    isOffWeek: Boolean = false,
+    hasDot: Boolean = false,
+    dotColor: Color = baseColor,
+    maxNameLines: Int = 4
+) {
+    val colors = LocalPureColors.current
+    val shape = RoundedCornerShape(cornerRadiusDp.dp)
+    val op = opacity.coerceIn(0.25f, 1.0f)
+
+    val bgBrush: Brush = when {
+        isOffWeek -> Brush.verticalGradient(
+            listOf(
+                colors.textMuted.copy(alpha = (if (colors.isDark) 0.16f else 0.10f) * op),
+                colors.textMuted.copy(alpha = (if (colors.isDark) 0.10f else 0.06f) * op)
+            )
+        )
+        style == CourseCardStyle.GLASS -> Brush.verticalGradient(
+            if (colors.isDark) listOf(
+                baseColor.copy(alpha = 0.34f * op),
+                baseColor.copy(alpha = 0.18f * op)
+            ) else listOf(
+                Color.White.copy(alpha = 0.72f * op),
+                baseColor.copy(alpha = 0.18f * op)
+            )
+        )
+        style == CourseCardStyle.SOFT -> Brush.linearGradient(
+            if (colors.isDark) listOf(
+                baseColor.copy(alpha = 0.28f * op),
+                baseColor.copy(alpha = 0.14f * op)
+            ) else listOf(
+                baseColor.copy(alpha = 0.16f * op),
+                baseColor.copy(alpha = 0.08f * op)
+            )
+        )
+        style == CourseCardStyle.SOLID -> Brush.verticalGradient(
+            listOf(
+                baseColor.copy(alpha = 0.96f * op),
+                baseColor.copy(alpha = 0.80f * op)
+            )
+        )
+        else -> Brush.verticalGradient(
+            listOf(
+                (if (colors.isDark) Color(0xFF121822) else Color.White).copy(alpha = 0.32f * op),
+                baseColor.copy(alpha = 0.08f * op)
+            )
+        )
+    }
+
+    val borderBrush: Brush = when {
+        isOffWeek -> Brush.linearGradient(listOf(colors.border.copy(alpha = 0.55f), colors.border.copy(alpha = 0.35f)))
+        style == CourseCardStyle.GLASS -> Brush.linearGradient(
+            if (colors.isDark) listOf(Color.White.copy(alpha = 0.28f), baseColor.copy(alpha = 0.25f))
+            else listOf(Color.White.copy(alpha = 0.95f), baseColor.copy(alpha = 0.28f))
+        )
+        style == CourseCardStyle.SOFT -> Brush.linearGradient(
+            listOf(baseColor.copy(alpha = 0.18f), baseColor.copy(alpha = 0.08f))
+        )
+        style == CourseCardStyle.SOLID -> Brush.linearGradient(
+            listOf(Color.White.copy(alpha = 0.28f), baseColor.copy(alpha = 0.15f))
+        )
+        else -> Brush.linearGradient(
+            listOf(baseColor.copy(alpha = 0.72f), baseColor.copy(alpha = 0.42f))
+        )
+    }
+
+    val titleColor = when {
+        isOffWeek -> colors.textMuted.copy(alpha = 0.72f)
+        style == CourseCardStyle.SOLID -> Color.White
+        colors.isDark -> Color(0xFFF3F7FC)
+        else -> baseColor
+    }
+    val subColor = when {
+        isOffWeek -> colors.textMuted.copy(alpha = 0.56f)
+        style == CourseCardStyle.SOLID -> Color.White.copy(alpha = 0.86f)
+        colors.isDark -> Color(0xFFCFD8E4)
+        else -> colors.textSecondary
+    }
+
+    val footerText = listOfNotNull(
+        location.takeIf { it.isNotBlank() },
+        teacher.takeIf { it.isNotBlank() }
+    ).joinToString(" · ")
+
+    Box(
+        modifier = modifier
+            .clip(shape)
+            .background(bgBrush)
+            .border(if (style == CourseCardStyle.OUTLINE) 1.dp else 0.75.dp, borderBrush, shape)
+    ) {
+        if (showStripe && style != CourseCardStyle.SOLID) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .padding(start = 2.5.dp, top = 5.dp, bottom = 5.dp)
+                    .width(2.8.dp)
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(if (isOffWeek) colors.textMuted.copy(alpha = 0.42f) else baseColor)
+            )
+        }
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(
+                    start = if (showStripe && style != CourseCardStyle.SOLID) 7.5.dp else 5.5.dp,
+                    end = 4.dp,
+                    top = 4.dp,
+                    bottom = 4.dp
+                ),
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column {
+                badgeText?.let { badge ->
+                    Text(
+                        text = badge,
+                        color = if (style == CourseCardStyle.SOLID && !isOffWeek) Color.White.copy(alpha = 0.9f) else if (isOffWeek) colors.textMuted else baseColor,
+                        fontSize = (7.8f * fontScale).sp,
+                        lineHeight = (9.2f * fontScale).sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                Text(
+                    text = name,
+                    color = titleColor,
+                    fontSize = (10.2f * fontScale).sp,
+                    lineHeight = (12.2f * fontScale).sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = maxNameLines,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (footerText.isNotBlank()) {
+                Text(
+                    text = footerText,
+                    color = subColor,
+                    fontSize = (8.4f * fontScale).sp,
+                    lineHeight = (10.0f * fontScale).sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        if (hasDot) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(4.dp)
+                    .size(5.dp)
+                    .clip(CircleShape)
+                    .background(if (style == CourseCardStyle.SOLID) Color.White else dotColor)
+            )
+        }
+    }
+}
 
 /**
  * Splits overlapping class instances on the same day into equal side-by-side lanes

@@ -13,7 +13,10 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -23,8 +26,18 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.material.icons.rounded.Code
+import androidx.compose.material.icons.rounded.ColorLens
+import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CalendarMonth
@@ -64,16 +77,23 @@ import com.pureschedule.app.data.db.SemesterConfigEntity
 import com.pureschedule.app.data.prefs.AppThemeMode
 import com.pureschedule.app.data.prefs.IslandMode
 import com.pureschedule.app.data.prefs.ThemePrefs
+import com.pureschedule.app.data.prefs.WallpaperType
 import com.pureschedule.app.engine.DynamicIslandAdapter
 import com.pureschedule.app.engine.NotificationHelper
 import com.pureschedule.app.importer.CourseImportParsers
 import com.pureschedule.app.ui.automation.SwitchRow
 import com.pureschedule.app.ui.schedule.AppUiState
+import com.pureschedule.app.ui.schedule.CourseGridCard
+import com.pureschedule.app.ui.theme.CourseCardStyle
 import com.pureschedule.app.ui.theme.LocalPureColors
 import com.pureschedule.app.ui.theme.PureCard
+import com.pureschedule.app.ui.theme.PureColorWheelDialog
 import com.pureschedule.app.ui.theme.PureHeaderBar
 import com.pureschedule.app.ui.theme.PureSectionTitle
 import com.pureschedule.app.ui.theme.PureSegmentedControl
+import com.pureschedule.app.ui.theme.PureSelectablePill
+import com.pureschedule.app.ui.theme.ThemeCssCodec
+import com.pureschedule.app.ui.theme.parseCourseColor
 import com.pureschedule.app.widget.TodayWidgetProvider
 import com.pureschedule.app.widget.WeekWidgetProvider
 import kotlinx.coroutines.Dispatchers
@@ -84,21 +104,38 @@ import java.time.LocalDate
 import java.time.temporal.TemporalAdjusters
 import kotlin.math.roundToInt
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun AppearanceSettingsScreen(onBack: () -> Unit) {
+fun AppearanceSettingsScreen(
+    onApplyPaletteToCourses: (List<String>) -> Unit,
+    onBack: () -> Unit
+) {
     val context = LocalContext.current
     val colors = LocalPureColors.current
     val scope = rememberCoroutineScope()
     val themeMode by ThemePrefs.mode.collectAsState()
     val liquidGlass by ThemePrefs.liquidGlass.collectAsState()
     val autoHideDock by ThemePrefs.autoHideDock.collectAsState()
-    val wallpaperPath by ThemePrefs.wallpaperPath.collectAsState()
+    val wallpaperType by ThemePrefs.wallpaperType.collectAsState()
     val wallpaperDimAlpha by ThemePrefs.wallpaperDimAlpha.collectAsState()
     val rowHeightDp by ThemePrefs.rowHeightDp.collectAsState()
     val cardCornerRadiusDp by ThemePrefs.cardCornerRadiusDp.collectAsState()
     val showNonCurrentWeek by ThemePrefs.showNonCurrentWeek.collectAsState()
+    val accentHex by ThemePrefs.accentColorHex.collectAsState()
+    val cardStyle by ThemePrefs.cardStyle.collectAsState()
+    val cardOpacity by ThemePrefs.cardOpacity.collectAsState()
+    val cardGapDp by ThemePrefs.cardGapDp.collectAsState()
+    val fontScale by ThemePrefs.fontScale.collectAsState()
+    val showGridLines by ThemePrefs.showGridLines.collectAsState()
+    val showCardStripe by ThemePrefs.showCardStripe.collectAsState()
+    val showTeacher by ThemePrefs.showTeacherOnCard.collectAsState()
+    val showLocation by ThemePrefs.showLocationOnCard.collectAsState()
+    val palette by ThemePrefs.customPaletteHexes.collectAsState()
 
-    val wallpaperPicker = rememberLauncherForActivityResult(
+    var showAccentWheel by remember { mutableStateOf(false) }
+    var showCssDialog by remember { mutableStateOf(false) }
+
+    val imagePicker = rememberLauncherForActivityResult(
         ActivityResultContracts.GetContent()
     ) { uri ->
         if (uri != null) {
@@ -106,8 +143,24 @@ fun AppearanceSettingsScreen(onBack: () -> Unit) {
                 val ok = withContext(Dispatchers.IO) { ThemePrefs.saveWallpaperFromUri(context, uri) }
                 Toast.makeText(
                     context,
-                    if (ok) "已应用课表壁纸" else "壁纸读取失败，请换一张图片重试",
+                    if (ok) "已应用图片壁纸" else "壁纸读取失败，请换一张图片重试",
                     Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
+    }
+
+    val videoPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.GetContent()
+    ) { uri ->
+        if (uri != null) {
+            Toast.makeText(context, "正在导入视频壁纸...", Toast.LENGTH_SHORT).show()
+            scope.launch {
+                val ok = withContext(Dispatchers.IO) { ThemePrefs.saveVideoWallpaperFromUri(context, uri) }
+                Toast.makeText(
+                    context,
+                    if (ok) "已应用动态视频壁纸（静音循环）" else "视频导入失败（建议 80MB 以内的 MP4）",
+                    Toast.LENGTH_LONG
                 ).show()
             }
         }
@@ -117,7 +170,7 @@ fun AppearanceSettingsScreen(onBack: () -> Unit) {
     val heightSelectedIdx = heightPresets.indexOfFirst { it.first == rowHeightDp }.let { if (it >= 0) it else 1 }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        PureHeaderBar(title = "外观与课表视效", subtitle = "主题 · 液态玻璃 · 壁纸 · 排版", onBack = onBack)
+        PureHeaderBar(title = "外观与课表视效", subtitle = "主题 · 色彩轮盘 · 视频壁纸 · 卡片样式", onBack = onBack)
 
         Column(
             modifier = Modifier
@@ -127,7 +180,7 @@ fun AppearanceSettingsScreen(onBack: () -> Unit) {
                 .padding(bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            PureSectionTitle("主题与底栏")
+            PureSectionTitle("主题与色彩")
             PureCard {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("界面主题", fontWeight = FontWeight.Medium, fontSize = 14.sp, color = colors.textPrimary)
@@ -148,38 +201,72 @@ fun AppearanceSettingsScreen(onBack: () -> Unit) {
                         checked = autoHideDock,
                         onCheckedChange = { ThemePrefs.setAutoHideDock(context, it) }
                     )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { showAccentWheel = true }
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Rounded.ColorLens, null, tint = colors.accent, modifier = Modifier.size(20.dp))
+                        Spacer(Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("全局主题强调色", fontWeight = FontWeight.Medium, fontSize = 14.sp, color = colors.textPrimary)
+                            Text(accentHex ?: "默认冰蓝", fontSize = 11.5.sp, color = colors.textSecondary)
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(24.dp)
+                                .clip(CircleShape)
+                                .background(colors.accent)
+                                .border(1.dp, colors.border, CircleShape)
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = { showCssDialog = true },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Icon(Icons.Rounded.Code, null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("类 CSS 样式表 / 预设主题", fontSize = 13.sp)
+                    }
                 }
             }
 
-            PureSectionTitle("课表背景壁纸")
+            PureSectionTitle("课表背景（图片 / 动态视频）")
             PureCard {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = if (wallpaperPath != null) "已启用本地壁纸（仅保存在设备内）" else "当前使用默认素雅背景",
+                        text = when (wallpaperType) {
+                            WallpaperType.IMAGE -> "已启用本地图片壁纸（仅保存在设备内）"
+                            WallpaperType.VIDEO -> "已启用本地视频壁纸（静音循环，仅前台播放省电）"
+                            WallpaperType.NONE -> "当前使用默认素雅背景"
+                        },
                         fontSize = 12.5.sp,
                         color = colors.textSecondary
                     )
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(
-                            onClick = { wallpaperPicker.launch("image/*") },
+                            onClick = { imagePicker.launch("image/*") },
                             modifier = Modifier.weight(1f),
                             shape = RoundedCornerShape(10.dp)
                         ) {
                             Icon(Icons.Rounded.Image, null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(if (wallpaperPath != null) "更换壁纸" else "从相册选择", fontSize = 13.sp)
+                            Spacer(Modifier.width(4.dp))
+                            Text("图片壁纸", fontSize = 12.5.sp)
                         }
-                        if (wallpaperPath != null) {
-                            OutlinedButton(
-                                onClick = {
-                                    ThemePrefs.clearWallpaper(context)
-                                    Toast.makeText(context, "已恢复默认背景", Toast.LENGTH_SHORT).show()
-                                },
-                                shape = RoundedCornerShape(10.dp)
-                            ) { Text("清除", fontSize = 13.sp) }
+                        OutlinedButton(
+                            onClick = { videoPicker.launch("video/*") },
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Icon(Icons.Rounded.Videocam, null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("视频壁纸", fontSize = 12.5.sp)
                         }
                     }
-                    if (wallpaperPath != null) {
+                    if (wallpaperType != WallpaperType.NONE) {
                         Column {
                             Text(
                                 "壁纸遮罩浓度：${(wallpaperDimAlpha * 100).roundToInt()}%",
@@ -193,31 +280,125 @@ fun AppearanceSettingsScreen(onBack: () -> Unit) {
                                 valueRange = 0.05f..0.75f
                             )
                         }
+                        OutlinedButton(
+                            onClick = {
+                                ThemePrefs.clearWallpaper(context)
+                                Toast.makeText(context, "已恢复默认背景", Toast.LENGTH_SHORT).show()
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(10.dp)
+                        ) { Text("清除当前壁纸", fontSize = 12.5.sp) }
                     }
                 }
             }
 
-            PureSectionTitle("课表排版")
+            PureSectionTitle("课程卡片自定义")
             PureCard {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    // Live miniature preview
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(colors.canvas)
+                            .padding(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy((cardGapDp * 2).dp)
+                        ) {
+                            CourseGridCard(
+                                name = "光电子学",
+                                location = if (showLocation) "教七-110" else "",
+                                teacher = if (showTeacher) "董福龙" else "",
+                                badgeText = null,
+                                baseColor = parseCourseColor(palette.getOrElse(0) { "#2563EB" }),
+                                style = cardStyle,
+                                cornerRadiusDp = cardCornerRadiusDp,
+                                opacity = cardOpacity,
+                                fontScale = fontScale,
+                                showStripe = showCardStripe,
+                                modifier = Modifier.weight(1f).height(76.dp)
+                            )
+                            CourseGridCard(
+                                name = "量子力学",
+                                location = if (showLocation) "综合楼-208" else "",
+                                teacher = if (showTeacher) "李老师" else "",
+                                badgeText = "调课",
+                                baseColor = parseCourseColor(palette.getOrElse(1) { "#0D9488" }),
+                                style = cardStyle,
+                                cornerRadiusDp = cardCornerRadiusDp,
+                                opacity = cardOpacity,
+                                fontScale = fontScale,
+                                showStripe = showCardStripe,
+                                hasDot = true,
+                                modifier = Modifier.weight(1f).height(76.dp)
+                            )
+                        }
+                    }
+
+                    Text("卡片风格", fontWeight = FontWeight.Medium, fontSize = 14.sp, color = colors.textPrimary)
+                    PureSegmentedControl(
+                        items = CourseCardStyle.entries.map { it.label },
+                        selectedIndex = CourseCardStyle.entries.indexOf(cardStyle),
+                        onSelect = { idx -> ThemePrefs.setCardStyle(context, CourseCardStyle.entries[idx]) }
+                    )
+
                     Text("单节格子高度（${rowHeightDp}dp）", fontWeight = FontWeight.Medium, fontSize = 14.sp, color = colors.textPrimary)
                     PureSegmentedControl(
                         items = heightPresets.map { it.second },
                         selectedIndex = heightSelectedIdx,
                         onSelect = { idx -> ThemePrefs.setRowHeightDp(context, heightPresets[idx].first) }
                     )
+
                     Column {
-                        Text("课程卡片圆角：${cardCornerRadiusDp}dp", fontWeight = FontWeight.Medium, fontSize = 14.sp, color = colors.textPrimary)
+                        Text("卡片圆角：${cardCornerRadiusDp}dp", fontWeight = FontWeight.Medium, fontSize = 13.5.sp, color = colors.textPrimary)
                         Slider(
                             value = cardCornerRadiusDp.toFloat(),
                             onValueChange = { ThemePrefs.setCardCornerRadiusDp(context, it.roundToInt()) },
-                            valueRange = 6f..16f,
-                            steps = 9
+                            valueRange = 6f..18f,
+                            steps = 11
+                        )
+                    }
+                    Column {
+                        Text("卡片不透明度：${(cardOpacity * 100).roundToInt()}%", fontWeight = FontWeight.Medium, fontSize = 13.5.sp, color = colors.textPrimary)
+                        Slider(
+                            value = cardOpacity,
+                            onValueChange = { ThemePrefs.setCardOpacity(context, it) },
+                            valueRange = 0.25f..1.0f
+                        )
+                    }
+                    Column {
+                        Text("卡片字体大小：${(fontScale * 100).roundToInt()}%", fontWeight = FontWeight.Medium, fontSize = 13.5.sp, color = colors.textPrimary)
+                        Slider(
+                            value = fontScale,
+                            onValueChange = { ThemePrefs.setFontScale(context, it) },
+                            valueRange = 0.85f..1.25f
                         )
                     }
                     SwitchRow(
+                        title = "显示网格分割线",
+                        checked = showGridLines,
+                        onCheckedChange = { ThemePrefs.setShowGridLines(context, it) }
+                    )
+                    SwitchRow(
+                        title = "显示左侧彩色竖条",
+                        checked = showCardStripe,
+                        onCheckedChange = { ThemePrefs.setShowCardStripe(context, it) }
+                    )
+                    SwitchRow(
+                        title = "卡片显示上课教室",
+                        checked = showLocation,
+                        onCheckedChange = { ThemePrefs.setShowLocationOnCard(context, it) }
+                    )
+                    SwitchRow(
+                        title = "卡片显示任课教师",
+                        checked = showTeacher,
+                        onCheckedChange = { ThemePrefs.setShowTeacherOnCard(context, it) }
+                    )
+                    SwitchRow(
                         title = "显示非本周课程",
-                        subtitle = "以浅灰虚化样式同时展示非本周课程，方便预览全学期分布",
+                        subtitle = "以浅灰虚化样式同时展示非本周课程",
                         checked = showNonCurrentWeek,
                         onCheckedChange = { ThemePrefs.setShowNonCurrentWeek(context, it) }
                     )
@@ -259,6 +440,114 @@ fun AppearanceSettingsScreen(onBack: () -> Unit) {
             }
         }
     }
+
+    if (showAccentWheel) {
+        PureColorWheelDialog(
+            title = "选择全局主题强调色",
+            initialHex = accentHex ?: "#1D63ED",
+            quickSwatches = palette,
+            onDismiss = { showAccentWheel = false },
+            onResetDefault = {
+                ThemePrefs.setAccentColorHex(context, null)
+                Toast.makeText(context, "已恢复默认主题色", Toast.LENGTH_SHORT).show()
+            },
+            onConfirm = { hex -> ThemePrefs.setAccentColorHex(context, hex) }
+        )
+    }
+
+    if (showCssDialog) {
+        CssThemeEditorDialog(
+            onDismiss = { showCssDialog = false },
+            onApplyPaletteToCourses = onApplyPaletteToCourses
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CssThemeEditorDialog(
+    onDismiss: () -> Unit,
+    onApplyPaletteToCourses: (List<String>) -> Unit
+) {
+    val context = LocalContext.current
+    val clipboard = remember { context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager }
+    var cssText by remember { mutableStateOf(ThemeCssCodec.toCss(ThemePrefs.currentStyleSheet())) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("类 CSS 主题样式表", fontWeight = FontWeight.SemiBold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("点击预设一键填充，或直接编辑 CSS 变量分享/导入：", fontSize = 11.5.sp)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    ThemeCssCodec.PRESETS.forEach { preset ->
+                        PureSelectablePill(
+                            label = preset.name,
+                            selected = false,
+                            onClick = { cssText = ThemeCssCodec.toCss(preset.sheet) }
+                        )
+                    }
+                }
+                OutlinedTextField(
+                    value = cssText,
+                    onValueChange = { cssText = it },
+                    modifier = Modifier.fillMaxWidth().height(210.dp),
+                    textStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 11.sp, lineHeight = 15.sp)
+                )
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedButton(
+                        onClick = {
+                            clipboard.setPrimaryClip(ClipData.newPlainText("glint_theme_css", cssText))
+                            Toast.makeText(context, "已复制 CSS 样式", Toast.LENGTH_SHORT).show()
+                        },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(9.dp)
+                    ) { Text("复制", fontSize = 11.5.sp) }
+                    OutlinedButton(
+                        onClick = {
+                            val pasted = clipboard.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
+                            if (pasted.isNotBlank()) cssText = pasted
+                            else Toast.makeText(context, "剪贴板为空", Toast.LENGTH_SHORT).show()
+                        },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(9.dp)
+                    ) { Text("粘贴", fontSize = 11.5.sp) }
+                    OutlinedButton(
+                        onClick = {
+                            ThemePrefs.resetStyleDefaults(context)
+                            cssText = ThemeCssCodec.toCss(ThemePrefs.currentStyleSheet())
+                            Toast.makeText(context, "已恢复默认样式", Toast.LENGTH_SHORT).show()
+                        },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(9.dp)
+                    ) { Text("重置", fontSize = 11.5.sp) }
+                }
+                OutlinedButton(
+                    onClick = {
+                        val parsed = ThemeCssCodec.parseCss(cssText, ThemePrefs.currentStyleSheet())
+                        ThemePrefs.applyStyleSheet(context, parsed.sheet)
+                        onApplyPaletteToCourses(parsed.sheet.paletteHexes)
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(9.dp)
+                ) { Text("应用并同步色板到全部课程", fontSize = 12.sp) }
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("关闭") } },
+        confirmButton = {
+            TextButton(onClick = {
+                val parsed = ThemeCssCodec.parseCss(cssText, ThemePrefs.currentStyleSheet())
+                if (parsed.appliedCount == 0) {
+                    Toast.makeText(context, parsed.warnings.firstOrNull() ?: "未识别到有效样式属性", Toast.LENGTH_LONG).show()
+                } else {
+                    ThemePrefs.applyStyleSheet(context, parsed.sheet)
+                    val warnSuffix = if (parsed.warnings.isNotEmpty()) "（忽略 ${parsed.warnings.size} 项无效行）" else ""
+                    Toast.makeText(context, "已应用 ${parsed.appliedCount} 项样式$warnSuffix", Toast.LENGTH_SHORT).show()
+                    onDismiss()
+                }
+            }) { Text("应用样式表", fontWeight = FontWeight.Bold) }
+        }
+    )
 }
 
 @Composable
