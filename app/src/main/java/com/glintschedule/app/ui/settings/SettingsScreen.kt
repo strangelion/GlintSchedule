@@ -11,10 +11,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
@@ -184,21 +186,45 @@ fun SettingsScreen(
             is UpdateCheckResult.UpdateAvailable -> {
                 AlertDialog(
                     onDismissRequest = { updateResult = null },
-                    title = { Text("发现新版本 ${result.latestVersion}") },
-                    text = { Text("${result.releaseTitle}\n\n${result.releaseNotes.take(400)}") },
+                    containerColor = colors.card,
+                    shape = RoundedCornerShape(24.dp),
+                    titleContentColor = colors.textPrimary,
+                    textContentColor = colors.textSecondary,
+                    title = { Text("发现新版本 ${result.latestVersion}", fontSize = 17.sp, fontWeight = FontWeight.Bold) },
+                    text = {
+                        Column(
+                            modifier = Modifier
+                                .heightIn(max = 320.dp)
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = result.releaseTitle,
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = colors.textPrimary
+                            )
+                            Text(
+                                text = result.releaseNotes.take(900),
+                                fontSize = 12.sp,
+                                lineHeight = 18.sp,
+                                color = colors.textSecondary
+                            )
+                        }
+                    },
                     dismissButton = {
                         TextButton(onClick = {
                             val url = result.releasePageUrl
                             updateResult = null
                             openUrl(url)
-                        }) { Text("查看发布页") }
+                        }) { Text("查看发布页", color = colors.textSecondary) }
                     },
                     confirmButton = {
                         TextButton(onClick = {
                             val url = result.downloadUrl
                             updateResult = null
                             openUrl(url)
-                        }) { Text("下载 APK") }
+                        }) { Text("下载 APK", fontWeight = FontWeight.SemiBold) }
                     }
                 )
             }
