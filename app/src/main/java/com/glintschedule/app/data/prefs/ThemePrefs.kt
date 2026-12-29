@@ -1,0 +1,453 @@
+package com.glintschedule.app.data.prefs
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import com.glintschedule.app.ui.theme.CourseCardStyle
+import com.glintschedule.app.ui.theme.OverlapDisplayMode
+import com.glintschedule.app.ui.theme.ThemeCssCodec
+import com.glintschedule.app.ui.theme.ThemeStyleSheet
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import java.io.File
+import java.io.FileOutputStream
+
+enum class AppThemeMode(val label: String) {
+    SYSTEM("跟随系统"),
+    LIGHT("极简瓷白"),
+    DARK("曜石暗黑")
+}
+
+enum class IslandMode(val label: String) {
+    AUTO("自动适配"),
+    STANDARD("仅标准"),
+    FORCE_ALL("全厂商注入")
+}
+
+enum class WallpaperType {
+    NONE,
+    IMAGE,
+    VIDEO
+}
+
+object ThemePrefs {
+    private const val PREFS_NAME = "ui_theme_prefs"
+    private const val KEY_MODE = "theme_mode"
+    private const val KEY_LIQUID_GLASS = "liquid_glass"
+    private const val KEY_ISLAND_MODE = "island_mode"
+    private const val KEY_AUTO_HIDE_DOCK = "auto_hide_dock"
+    private const val KEY_ROW_HEIGHT_DP = "row_height_dp"
+    private const val KEY_CARD_CORNER_DP = "card_corner_radius_dp"
+    private const val KEY_SHOW_NON_CURRENT_WEEK = "show_non_current_week"
+    private const val KEY_WALLPAPER_TYPE = "wallpaper_type"
+    private const val KEY_WALLPAPER_PATH = "wallpaper_path"
+    private const val KEY_VIDEO_WALLPAPER_PATH = "video_wallpaper_path"
+    private const val KEY_WALLPAPER_VERSION = "wallpaper_version"
+    private const val KEY_WALLPAPER_DIM_ALPHA = "wallpaper_dim_alpha"
+
+    private const val KEY_ACCENT_HEX = "accent_color_hex"
+    private const val KEY_CANVAS_HEX = "custom_canvas_hex"
+    private const val KEY_CARD_STYLE = "card_style"
+    private const val KEY_OVERLAP_MODE = "overlap_display_mode"
+    private const val KEY_CARD_OPACITY = "card_opacity"
+    private const val KEY_CARD_GAP_DP = "card_gap_dp"
+    private const val KEY_FONT_SCALE = "font_scale"
+    private const val KEY_SHOW_GRID_LINES = "show_grid_lines"
+    private const val KEY_SHOW_CARD_STRIPE = "show_card_stripe"
+    private const val KEY_SHOW_TEACHER = "show_teacher_on_card"
+    private const val KEY_SHOW_LOCATION = "show_location_on_card"
+    private const val KEY_PALETTE_HEXES = "custom_palette_hexes"
+
+    private const val WALLPAPER_IMAGE_FILE = "schedule_wallpaper.jpg"
+    private const val WALLPAPER_VIDEO_FILE = "schedule_wallpaper.mp4"
+    private const val MAX_VIDEO_BYTES = 80L * 1024L * 1024L // 80 MB safety limit
+
+    private val _mode = MutableStateFlow(AppThemeMode.SYSTEM)
+    val mode: StateFlow<AppThemeMode> = _mode.asStateFlow()
+
+    private val _liquidGlass = MutableStateFlow(true)
+    val liquidGlass: StateFlow<Boolean> = _liquidGlass.asStateFlow()
+
+    private val _islandMode = MutableStateFlow(IslandMode.AUTO)
+    val islandMode: StateFlow<IslandMode> = _islandMode.asStateFlow()
+
+    private val _autoHideDock = MutableStateFlow(true)
+    val autoHideDock: StateFlow<Boolean> = _autoHideDock.asStateFlow()
+
+    private val _rowHeightDp = MutableStateFlow(64)
+    val rowHeightDp: StateFlow<Int> = _rowHeightDp.asStateFlow()
+
+    private val _cardCornerRadiusDp = MutableStateFlow(11)
+    val cardCornerRadiusDp: StateFlow<Int> = _cardCornerRadiusDp.asStateFlow()
+
+    private val _showNonCurrentWeek = MutableStateFlow(false)
+    val showNonCurrentWeek: StateFlow<Boolean> = _showNonCurrentWeek.asStateFlow()
+
+    private val _wallpaperType = MutableStateFlow(WallpaperType.NONE)
+    val wallpaperType: StateFlow<WallpaperType> = _wallpaperType.asStateFlow()
+
+    private val _wallpaperPath = MutableStateFlow<String?>(null)
+    val wallpaperPath: StateFlow<String?> = _wallpaperPath.asStateFlow()
+
+    private val _videoWallpaperPath = MutableStateFlow<String?>(null)
+    val videoWallpaperPath: StateFlow<String?> = _videoWallpaperPath.asStateFlow()
+
+    private val _wallpaperVersion = MutableStateFlow(0L)
+    val wallpaperVersion: StateFlow<Long> = _wallpaperVersion.asStateFlow()
+
+    private val _wallpaperDimAlpha = MutableStateFlow(0.34f)
+    val wallpaperDimAlpha: StateFlow<Float> = _wallpaperDimAlpha.asStateFlow()
+
+    private val _accentColorHex = MutableStateFlow<String?>(null)
+    val accentColorHex: StateFlow<String?> = _accentColorHex.asStateFlow()
+
+    private val _customCanvasHex = MutableStateFlow<String?>(null)
+    val customCanvasHex: StateFlow<String?> = _customCanvasHex.asStateFlow()
+
+    private val _cardStyle = MutableStateFlow(CourseCardStyle.GLASS)
+    val cardStyle: StateFlow<CourseCardStyle> = _cardStyle.asStateFlow()
+
+    private val _overlapMode = MutableStateFlow(OverlapDisplayMode.STACKED)
+    val overlapMode: StateFlow<OverlapDisplayMode> = _overlapMode.asStateFlow()
+
+    private val _cardOpacity = MutableStateFlow(0.86f)
+    val cardOpacity: StateFlow<Float> = _cardOpacity.asStateFlow()
+
+    private val _cardGapDp = MutableStateFlow(2)
+    val cardGapDp: StateFlow<Int> = _cardGapDp.asStateFlow()
+
+    private val _fontScale = MutableStateFlow(1.0f)
+    val fontScale: StateFlow<Float> = _fontScale.asStateFlow()
+
+    private val _showGridLines = MutableStateFlow(true)
+    val showGridLines: StateFlow<Boolean> = _showGridLines.asStateFlow()
+
+    private val _showCardStripe = MutableStateFlow(false)
+    val showCardStripe: StateFlow<Boolean> = _showCardStripe.asStateFlow()
+
+    private val _showTeacherOnCard = MutableStateFlow(false)
+    val showTeacherOnCard: StateFlow<Boolean> = _showTeacherOnCard.asStateFlow()
+
+    private val _showLocationOnCard = MutableStateFlow(true)
+    val showLocationOnCard: StateFlow<Boolean> = _showLocationOnCard.asStateFlow()
+
+    private val _customPaletteHexes = MutableStateFlow(ThemeCssCodec.DEFAULT_PALETTE)
+    val customPaletteHexes: StateFlow<List<String>> = _customPaletteHexes.asStateFlow()
+
+    fun init(context: Context) {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val rawMode = prefs.getString(KEY_MODE, AppThemeMode.SYSTEM.name)
+        _mode.value = runCatching { AppThemeMode.valueOf(rawMode ?: AppThemeMode.SYSTEM.name) }
+            .getOrDefault(AppThemeMode.SYSTEM)
+        _liquidGlass.value = prefs.getBoolean(KEY_LIQUID_GLASS, true)
+        val rawIsland = prefs.getString(KEY_ISLAND_MODE, IslandMode.AUTO.name)
+        _islandMode.value = runCatching { IslandMode.valueOf(rawIsland ?: IslandMode.AUTO.name) }
+            .getOrDefault(IslandMode.AUTO)
+        _autoHideDock.value = prefs.getBoolean(KEY_AUTO_HIDE_DOCK, true)
+        _rowHeightDp.value = prefs.getInt(KEY_ROW_HEIGHT_DP, 64).coerceIn(48, 88)
+        _cardCornerRadiusDp.value = prefs.getInt(KEY_CARD_CORNER_DP, 11).coerceIn(6, 18)
+        _showNonCurrentWeek.value = prefs.getBoolean(KEY_SHOW_NON_CURRENT_WEEK, false)
+
+        val imgPath = prefs.getString(KEY_WALLPAPER_PATH, null)?.takeIf { File(it).exists() }
+        val vidPath = prefs.getString(KEY_VIDEO_WALLPAPER_PATH, null)?.takeIf { File(it).exists() }
+        _wallpaperPath.value = imgPath
+        _videoWallpaperPath.value = vidPath
+        val rawType = prefs.getString(KEY_WALLPAPER_TYPE, null)
+        val parsedType = rawType?.let { runCatching { WallpaperType.valueOf(it) }.getOrNull() }
+        _wallpaperType.value = when {
+            parsedType == WallpaperType.VIDEO && vidPath != null -> WallpaperType.VIDEO
+            imgPath != null -> WallpaperType.IMAGE
+            vidPath != null -> WallpaperType.VIDEO
+            else -> WallpaperType.NONE
+        }
+        _wallpaperVersion.value = prefs.getLong(KEY_WALLPAPER_VERSION, 0L)
+        _wallpaperDimAlpha.value = prefs.getFloat(KEY_WALLPAPER_DIM_ALPHA, 0.34f).coerceIn(0.05f, 0.75f)
+
+        _accentColorHex.value = prefs.getString(KEY_ACCENT_HEX, null)?.let { ThemeCssCodec.normalizeHex(it) }
+        _customCanvasHex.value = prefs.getString(KEY_CANVAS_HEX, null)?.let { ThemeCssCodec.normalizeHex(it) }
+        _cardStyle.value = prefs.getString(KEY_CARD_STYLE, null)
+            ?.let { CourseCardStyle.fromKey(it) } ?: CourseCardStyle.GLASS
+        _overlapMode.value = prefs.getString(KEY_OVERLAP_MODE, null)
+            ?.let { OverlapDisplayMode.fromKey(it) } ?: OverlapDisplayMode.STACKED
+        _cardOpacity.value = prefs.getFloat(KEY_CARD_OPACITY, 0.86f).coerceIn(0.25f, 1.0f)
+        _cardGapDp.value = prefs.getInt(KEY_CARD_GAP_DP, 2).coerceIn(1, 5)
+        _fontScale.value = prefs.getFloat(KEY_FONT_SCALE, 1.0f).coerceIn(0.85f, 1.25f)
+        _showGridLines.value = prefs.getBoolean(KEY_SHOW_GRID_LINES, true)
+        _showCardStripe.value = prefs.getBoolean(KEY_SHOW_CARD_STRIPE, false)
+        _showTeacherOnCard.value = prefs.getBoolean(KEY_SHOW_TEACHER, false)
+        _showLocationOnCard.value = prefs.getBoolean(KEY_SHOW_LOCATION, true)
+        val rawPalette = prefs.getString(KEY_PALETTE_HEXES, null)
+        val parsedPalette = rawPalette?.split(',')?.mapNotNull { ThemeCssCodec.normalizeHex(it) }.orEmpty()
+        _customPaletteHexes.value = parsedPalette.ifEmpty { ThemeCssCodec.DEFAULT_PALETTE }
+    }
+
+    fun setMode(context: Context, mode: AppThemeMode) {
+        _mode.value = mode
+        prefs(context).edit().putString(KEY_MODE, mode.name).apply()
+    }
+
+    fun setLiquidGlass(context: Context, enabled: Boolean) {
+        _liquidGlass.value = enabled
+        prefs(context).edit().putBoolean(KEY_LIQUID_GLASS, enabled).apply()
+    }
+
+    fun setIslandMode(context: Context, mode: IslandMode) {
+        _islandMode.value = mode
+        prefs(context).edit().putString(KEY_ISLAND_MODE, mode.name).apply()
+    }
+
+    fun setAutoHideDock(context: Context, enabled: Boolean) {
+        _autoHideDock.value = enabled
+        prefs(context).edit().putBoolean(KEY_AUTO_HIDE_DOCK, enabled).apply()
+    }
+
+    fun setRowHeightDp(context: Context, heightDp: Int) {
+        val clamped = heightDp.coerceIn(48, 88)
+        _rowHeightDp.value = clamped
+        prefs(context).edit().putInt(KEY_ROW_HEIGHT_DP, clamped).apply()
+    }
+
+    fun setCardCornerRadiusDp(context: Context, radiusDp: Int) {
+        val clamped = radiusDp.coerceIn(6, 18)
+        _cardCornerRadiusDp.value = clamped
+        prefs(context).edit().putInt(KEY_CARD_CORNER_DP, clamped).apply()
+    }
+
+    fun setShowNonCurrentWeek(context: Context, show: Boolean) {
+        _showNonCurrentWeek.value = show
+        prefs(context).edit().putBoolean(KEY_SHOW_NON_CURRENT_WEEK, show).apply()
+    }
+
+    fun setWallpaperDimAlpha(context: Context, alpha: Float) {
+        val clamped = alpha.coerceIn(0.05f, 0.75f)
+        _wallpaperDimAlpha.value = clamped
+        prefs(context).edit().putFloat(KEY_WALLPAPER_DIM_ALPHA, clamped).apply()
+    }
+
+    fun setAccentColorHex(context: Context, hex: String?) {
+        val normalized = hex?.let { ThemeCssCodec.normalizeHex(it) }
+        _accentColorHex.value = normalized
+        val editor = prefs(context).edit()
+        if (normalized != null) editor.putString(KEY_ACCENT_HEX, normalized) else editor.remove(KEY_ACCENT_HEX)
+        editor.apply()
+    }
+
+    fun setCustomCanvasHex(context: Context, hex: String?) {
+        val normalized = hex?.let { ThemeCssCodec.normalizeHex(it) }
+        _customCanvasHex.value = normalized
+        val editor = prefs(context).edit()
+        if (normalized != null) editor.putString(KEY_CANVAS_HEX, normalized) else editor.remove(KEY_CANVAS_HEX)
+        editor.apply()
+    }
+
+    fun setCardStyle(context: Context, style: CourseCardStyle) {
+        _cardStyle.value = style
+        prefs(context).edit().putString(KEY_CARD_STYLE, style.key).apply()
+    }
+
+    fun setOverlapMode(context: Context, mode: OverlapDisplayMode) {
+        _overlapMode.value = mode
+        prefs(context).edit().putString(KEY_OVERLAP_MODE, mode.key).apply()
+    }
+
+    fun setCardOpacity(context: Context, opacity: Float) {
+        val clamped = opacity.coerceIn(0.25f, 1.0f)
+        _cardOpacity.value = clamped
+        prefs(context).edit().putFloat(KEY_CARD_OPACITY, clamped).apply()
+    }
+
+    fun setCardGapDp(context: Context, gapDp: Int) {
+        val clamped = gapDp.coerceIn(1, 5)
+        _cardGapDp.value = clamped
+        prefs(context).edit().putInt(KEY_CARD_GAP_DP, clamped).apply()
+    }
+
+    fun setFontScale(context: Context, scale: Float) {
+        val clamped = scale.coerceIn(0.85f, 1.25f)
+        _fontScale.value = clamped
+        prefs(context).edit().putFloat(KEY_FONT_SCALE, clamped).apply()
+    }
+
+    fun setShowGridLines(context: Context, show: Boolean) {
+        _showGridLines.value = show
+        prefs(context).edit().putBoolean(KEY_SHOW_GRID_LINES, show).apply()
+    }
+
+    fun setShowCardStripe(context: Context, show: Boolean) {
+        _showCardStripe.value = show
+        prefs(context).edit().putBoolean(KEY_SHOW_CARD_STRIPE, show).apply()
+    }
+
+    fun setShowTeacherOnCard(context: Context, show: Boolean) {
+        _showTeacherOnCard.value = show
+        prefs(context).edit().putBoolean(KEY_SHOW_TEACHER, show).apply()
+    }
+
+    fun setShowLocationOnCard(context: Context, show: Boolean) {
+        _showLocationOnCard.value = show
+        prefs(context).edit().putBoolean(KEY_SHOW_LOCATION, show).apply()
+    }
+
+    fun setCustomPaletteHexes(context: Context, palette: List<String>) {
+        val cleaned = palette.mapNotNull { ThemeCssCodec.normalizeHex(it) }.ifEmpty { ThemeCssCodec.DEFAULT_PALETTE }
+        _customPaletteHexes.value = cleaned
+        prefs(context).edit().putString(KEY_PALETTE_HEXES, cleaned.joinToString(",")).apply()
+    }
+
+    fun currentStyleSheet(): ThemeStyleSheet = ThemeStyleSheet(
+        accentHex = _accentColorHex.value,
+        canvasHex = _customCanvasHex.value,
+        cardStyle = _cardStyle.value,
+        overlapMode = _overlapMode.value,
+        cardRadiusDp = _cardCornerRadiusDp.value,
+        cardOpacity = _cardOpacity.value,
+        cardGapDp = _cardGapDp.value,
+        rowHeightDp = _rowHeightDp.value,
+        fontScale = _fontScale.value,
+        showGridLines = _showGridLines.value,
+        showCardStripe = _showCardStripe.value,
+        showTeacher = _showTeacherOnCard.value,
+        showLocation = _showLocationOnCard.value,
+        wallpaperDimAlpha = _wallpaperDimAlpha.value,
+        paletteHexes = _customPaletteHexes.value
+    )
+
+    fun applyStyleSheet(context: Context, sheet: ThemeStyleSheet) {
+        setAccentColorHex(context, sheet.accentHex)
+        setCustomCanvasHex(context, sheet.canvasHex)
+        setCardStyle(context, sheet.cardStyle)
+        setOverlapMode(context, sheet.overlapMode)
+        setCardCornerRadiusDp(context, sheet.cardRadiusDp)
+        setCardOpacity(context, sheet.cardOpacity)
+        setCardGapDp(context, sheet.cardGapDp)
+        setRowHeightDp(context, sheet.rowHeightDp)
+        setFontScale(context, sheet.fontScale)
+        setShowGridLines(context, sheet.showGridLines)
+        setShowCardStripe(context, sheet.showCardStripe)
+        setShowTeacherOnCard(context, sheet.showTeacher)
+        setShowLocationOnCard(context, sheet.showLocation)
+        setWallpaperDimAlpha(context, sheet.wallpaperDimAlpha)
+        setCustomPaletteHexes(context, sheet.paletteHexes)
+    }
+
+    fun resetStyleDefaults(context: Context) {
+        applyStyleSheet(context, ThemeStyleSheet())
+    }
+
+    fun saveWallpaperFromUri(context: Context, uri: Uri): Boolean {
+        return runCatching {
+            val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            context.contentResolver.openInputStream(uri)?.use { stream ->
+                BitmapFactory.decodeStream(stream, null, boundsOpts)
+            }
+            val srcW = boundsOpts.outWidth
+            val srcH = boundsOpts.outHeight
+            if (srcW <= 0 || srcH <= 0) return false
+
+            val maxDim = 1600
+            var sampleSize = 1
+            while (srcW / sampleSize > maxDim * 2 || srcH / sampleSize > maxDim * 2) {
+                sampleSize *= 2
+            }
+            val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+            val decoded = context.contentResolver.openInputStream(uri)?.use { stream ->
+                BitmapFactory.decodeStream(stream, null, decodeOpts)
+            } ?: return false
+
+            val oldVideo = File(context.filesDir, WALLPAPER_VIDEO_FILE)
+            if (oldVideo.exists()) oldVideo.delete()
+
+            val outFile = File(context.filesDir, WALLPAPER_IMAGE_FILE)
+            FileOutputStream(outFile).use { fos ->
+                decoded.compress(Bitmap.CompressFormat.JPEG, 88, fos)
+            }
+            decoded.recycle()
+
+            val nextVer = _wallpaperVersion.value + 1L
+            _wallpaperPath.value = outFile.absolutePath
+            _videoWallpaperPath.value = null
+            _wallpaperType.value = WallpaperType.IMAGE
+            _wallpaperVersion.value = nextVer
+            prefs(context).edit()
+                .putString(KEY_WALLPAPER_TYPE, WallpaperType.IMAGE.name)
+                .putString(KEY_WALLPAPER_PATH, outFile.absolutePath)
+                .remove(KEY_VIDEO_WALLPAPER_PATH)
+                .putLong(KEY_WALLPAPER_VERSION, nextVer)
+                .apply()
+            true
+        }.getOrDefault(false)
+    }
+
+    /** Copies a local video into app-private storage (max 80 MB) for muted looping wallpaper playback. */
+    fun saveVideoWallpaperFromUri(context: Context, uri: Uri): Boolean {
+        val outFile = File(context.filesDir, WALLPAPER_VIDEO_FILE)
+        val tmpFile = File(context.filesDir, "$WALLPAPER_VIDEO_FILE.tmp")
+        return runCatching {
+            val input = context.contentResolver.openInputStream(uri) ?: return false
+            var copied = 0L
+            input.use { src ->
+                FileOutputStream(tmpFile).use { dst ->
+                    val buf = ByteArray(16 * 1024)
+                    while (true) {
+                        val read = src.read(buf)
+                        if (read <= 0) break
+                        copied += read
+                        if (copied > MAX_VIDEO_BYTES) {
+                            tmpFile.delete()
+                            return false
+                        }
+                        dst.write(buf, 0, read)
+                    }
+                }
+            }
+            if (copied <= 0L) {
+                tmpFile.delete()
+                return false
+            }
+            val oldImg = File(context.filesDir, WALLPAPER_IMAGE_FILE)
+            if (oldImg.exists()) oldImg.delete()
+            if (outFile.exists()) outFile.delete()
+            if (!tmpFile.renameTo(outFile)) {
+                tmpFile.copyTo(outFile, overwrite = true)
+                tmpFile.delete()
+            }
+
+            val nextVer = _wallpaperVersion.value + 1L
+            _videoWallpaperPath.value = outFile.absolutePath
+            _wallpaperPath.value = null
+            _wallpaperType.value = WallpaperType.VIDEO
+            _wallpaperVersion.value = nextVer
+            prefs(context).edit()
+                .putString(KEY_WALLPAPER_TYPE, WallpaperType.VIDEO.name)
+                .putString(KEY_VIDEO_WALLPAPER_PATH, outFile.absolutePath)
+                .remove(KEY_WALLPAPER_PATH)
+                .putLong(KEY_WALLPAPER_VERSION, nextVer)
+                .apply()
+            true
+        }.onFailure {
+            if (tmpFile.exists()) tmpFile.delete()
+        }.getOrDefault(false)
+    }
+
+    fun clearWallpaper(context: Context) {
+        val imgFile = File(context.filesDir, WALLPAPER_IMAGE_FILE)
+        if (imgFile.exists()) imgFile.delete()
+        val vidFile = File(context.filesDir, WALLPAPER_VIDEO_FILE)
+        if (vidFile.exists()) vidFile.delete()
+        val nextVer = _wallpaperVersion.value + 1L
+        _wallpaperPath.value = null
+        _videoWallpaperPath.value = null
+        _wallpaperType.value = WallpaperType.NONE
+        _wallpaperVersion.value = nextVer
+        prefs(context).edit()
+            .putString(KEY_WALLPAPER_TYPE, WallpaperType.NONE.name)
+            .remove(KEY_WALLPAPER_PATH)
+            .remove(KEY_VIDEO_WALLPAPER_PATH)
+            .putLong(KEY_WALLPAPER_VERSION, nextVer)
+            .apply()
+    }
+
+    private fun prefs(context: Context) = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+}

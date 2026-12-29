@@ -32,19 +32,14 @@
     </queries>
 
     <application
-        android:name=".PureScheduleApp"
+        android:name=".GlintScheduleApp"
         android:allowBackup="true"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:supportsRtl="true"
-        android:theme="@style/Theme.PureSchedule"
+        android:theme="@style/Theme.GlintSchedule"
         android:usesCleartextTraffic="true">
-
-        <!-- Xiaomi MIUI / HyperOS widget version declaration -->
-        <meta-data
-            android:name="miuiWidgetVersion"
-            android:value="1" />
 
         <activity
             android:name=".MainActivity"
@@ -62,14 +57,14 @@
             android:exported="false"
             android:launchMode="singleTop"
             android:showWhenLocked="true"
-            android:theme="@style/Theme.PureSchedule"
+            android:theme="@style/Theme.GlintSchedule"
             android:turnScreenOn="true" />
 
         <activity
             android:name=".ui.importer.PortalImportActivity"
             android:exported="false"
             android:process=":importer"
-            android:theme="@style/Theme.PureSchedule"
+            android:theme="@style/Theme.GlintSchedule"
             android:windowSoftInputMode="adjustResize" />
 
         <receiver
@@ -88,22 +83,26 @@
             </intent-filter>
         </receiver>
 
+        <!-- Widget 1: 2x2 Next / Today compact card -->
+        <receiver
+            android:name=".widget.NextClassWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_next_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_next_info" />
+        </receiver>
+
+        <!-- Widget 2: 4x2 Today schedule list (resizable) -->
         <receiver
             android:name=".widget.TodayWidgetProvider"
             android:exported="true"
             android:label="@string/widget_today_name">
-            <meta-data
-                android:name="miuiWidget"
-                android:value="true" />
-            <meta-data
-                android:name="miuiWidgetRefresh"
-                android:value="exposure" />
-            <meta-data
-                android:name="miuiWidgetRefreshMinInterval"
-                android:value="20000" />
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-                <action android:name="miui.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
@@ -115,26 +114,30 @@
             android:exported="false"
             android:permission="android.permission.BIND_REMOTEVIEWS" />
 
+        <!-- Widget 3: 4x2 Week overview (resizable) -->
         <receiver
             android:name=".widget.WeekWidgetProvider"
             android:exported="true"
             android:label="@string/widget_week_name">
-            <meta-data
-                android:name="miuiWidget"
-                android:value="true" />
-            <meta-data
-                android:name="miuiWidgetRefresh"
-                android:value="exposure" />
-            <meta-data
-                android:name="miuiWidgetRefreshMinInterval"
-                android:value="20000" />
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-                <action android:name="miui.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/widget_week_info" />
+        </receiver>
+
+        <!-- Widget 4: 4x4 Today + Tomorrow agenda card (resizable) -->
+        <receiver
+            android:name=".widget.AgendaWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_agenda_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_agenda_info" />
         </receiver>
 
     </application>

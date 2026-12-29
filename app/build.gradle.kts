@@ -18,16 +18,16 @@ fun signingValue(envKey: String, propKey: String): String? =
         ?: signingProps.getProperty(propKey)?.takeIf { it.isNotBlank() }
 
 android {
-    namespace = "com.pureschedule.app"
+    namespace = "com.glintschedule.app"
     compileSdk = 36
     buildToolsVersion = "36.0.0"
 
     defaultConfig {
-        applicationId = "com.pureschedule.app"
+        applicationId = "com.glintschedule.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 8
-        versionName = "1.4.0"
+        versionCode = 9
+        versionName = "1.5.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

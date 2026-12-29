@@ -1,9 +1,13 @@
 <resources>
     <string name="app_name">琉课</string>
-    <string name="widget_today_name">今日课表</string>
-    <string name="widget_today_desc">在桌面直观查看今日课程、时间与教室</string>
-    <string name="widget_week_name">本周课表</string>
+    <string name="widget_next_name">今日课程 (2×2)</string>
+    <string name="widget_next_desc">小巧方卡展示当前或下节课程、时间与教室，点击打开琉课</string>
+    <string name="widget_today_name">日视图 · 今日课表 (4×2)</string>
+    <string name="widget_today_desc">可缩放查看今日完整课程列表、时间与教室</string>
+    <string name="widget_week_name">一周课程 (4×2)</string>
     <string name="widget_week_desc">一周七天课程总览，高亮显示今天</string>
+    <string name="widget_agenda_name">近日课程 (4×4)</string>
+    <string name="widget_agenda_desc">大号卡片同步呈现今日全部课程与明日预告</string>
     <string name="widget_empty_today">今日无课，好好休息</string>
     <string name="channel_strong_alarm_name">课前强提醒（闹钟级）</string>
     <string name="channel_strong_alarm_desc">用于全屏锁屏课前强提醒，确保重要课程不会错过</string>

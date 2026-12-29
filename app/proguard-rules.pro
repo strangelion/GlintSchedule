@@ -3,7 +3,7 @@
 -keepclassmembers class * {
     @kotlinx.serialization.* <fields>;
 }
--keep,includedescriptorclasses class com.pureschedule.app.model.**$$serializer { *; }
--keepclassmembers class com.pureschedule.app.model.** {
+-keep,includedescriptorclasses class com.glintschedule.app.model.**$$serializer { *; }
+-keepclassmembers class com.glintschedule.app.model.** {
     *** Companion;
 }

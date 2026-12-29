@@ -4,7 +4,7 @@
 
 [![License: AGPL v3](https://img.shields.io/badge/License-AGPL_v3-blue.svg)](./LICENSE)
 
-> **包名说明**：为保障老版本平滑覆盖升级（不丢失本地课表与设置），内部 Android `applicationId` 与 Kotlin 包名暂保留为 `com.pureschedule.app`。
+> **包名说明**：为保障老版本平滑覆盖升级（不丢失本地课表与设置），内部 Android `applicationId` 与 Kotlin 包名暂保留为 `com.glintschedule.app`。
 
 ## 为什么做琉课？
 
@@ -37,7 +37,7 @@
 ```text
 GlintSchedule/
 ├── app/src/main/assets/schools/school_registry.json  # 高校教务预设与脚本注册表
-├── app/src/main/java/com/pureschedule/app/
+├── app/src/main/java/com/glintschedule/app/
 │   ├── data/        # Room 数据库 (v2)、Repository、ThemePrefs（外观/壁纸/底栏隐藏）
 │   ├── engine/      # ScheduleCalculator、AlarmManager、AutomationExecutor、DynamicIslandAdapter
 │   ├── importer/    # 学校注册表、WakeUp/ICS/JSON/AISchedule/AI 文本解析器
