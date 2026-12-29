@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Intent
 import android.graphics.Bitmap
+import android.net.Uri
 import android.net.http.SslError
 import android.os.Bundle
 import android.os.Message
@@ -28,6 +29,8 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -248,7 +251,7 @@ class PortalImportActivity : ComponentActivity() {
                                 modifier = Modifier.fillMaxWidth(),
                                 singleLine = true,
                                 leadingIcon = { Icon(Icons.Rounded.Search, null) },
-                                placeholder = { Text("搜学校/简称/拼音（如：河大、VPN、正方）") },
+                                placeholder = { Text("搜学校/简称/拼音/省份（收录 ${allSchools.count { !it.isGeneric }} 所高校）") },
                                 shape = RoundedCornerShape(12.dp)
                             )
 
@@ -310,7 +313,20 @@ class PortalImportActivity : ComponentActivity() {
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
                                             Column(modifier = Modifier.weight(1f)) {
-                                                Text(school.name, fontWeight = FontWeight.SemiBold, color = colors.textPrimary, fontSize = 14.sp)
+                                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                                    Text(school.name, fontWeight = FontWeight.SemiBold, color = colors.textPrimary, fontSize = 14.sp)
+                                                    if (school.altUrls.size > 1) {
+                                                        Spacer(Modifier.width(6.dp))
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .clip(RoundedCornerShape(5.dp))
+                                                                .background(colors.cardSubtle)
+                                                                .padding(horizontal = 5.dp, vertical = 1.dp)
+                                                        ) {
+                                                            Text("${school.altUrls.size}入口", fontSize = 9.5.sp, color = colors.textSecondary)
+                                                        }
+                                                    }
+                                                }
                                                 if (school.notes.isNotBlank()) {
                                                     Spacer(Modifier.height(2.dp))
                                                     Text(
@@ -329,11 +345,81 @@ class PortalImportActivity : ComponentActivity() {
                                                     .padding(horizontal = 7.dp, vertical = 3.dp)
                                             ) {
                                                 Text(
-                                                    text = school.systemType.uppercase(),
+                                                    text = buildString {
+                                                        if (school.province.isNotBlank()) append("${school.province} · ")
+                                                        append(school.systemType.uppercase())
+                                                    },
                                                     fontSize = 10.sp,
                                                     fontWeight = FontWeight.SemiBold,
                                                     color = colors.accent
                                                 )
+                                            }
+                                        }
+                                    }
+                                }
+
+                                if (searchQuery.isNotBlank() || filtered.isEmpty()) {
+                                    item(key = "unlisted_fallback") {
+                                        val q = searchQuery.trim()
+                                        PureCard(cornerRadius = 14.dp) {
+                                            Column(
+                                                modifier = Modifier.fillMaxWidth().padding(14.dp),
+                                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                Text(
+                                                    text = if (q.isNotBlank()) "未找到「$q」？" else "没有找到你的学校？",
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = colors.textPrimary,
+                                                    fontSize = 13.5.sp
+                                                )
+                                                Text(
+                                                    text = "通用智能识别已覆盖绝大部分高校（正方/强智/树维/URP/青果），搜索官网登录课表页即可一键提取。",
+                                                    fontSize = 11.5.sp,
+                                                    color = colors.textSecondary
+                                                )
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                ) {
+                                                    if (q.isNotBlank()) {
+                                                        Button(
+                                                            onClick = {
+                                                                activeSchool = SchoolEntry(
+                                                                    id = "search_temp",
+                                                                    name = q,
+                                                                    systemType = "auto",
+                                                                    portalUrl = "https://www.bing.com/search?q=${Uri.encode("$q 教务系统")}"
+                                                                )
+                                                                urlText = activeSchool!!.portalUrl
+                                                                desktopMode = true
+                                                                selectedAdapter = PortalAdapterType.AUTO
+                                                                pageErrorBanner = null
+                                                                consoleErrors.clear()
+                                                                showWebViewStage = true
+                                                            },
+                                                            modifier = Modifier.weight(1f),
+                                                            shape = RoundedCornerShape(10.dp)
+                                                        ) { Text("搜教务官网", fontSize = 12.sp) }
+                                                    }
+                                                    OutlinedButton(
+                                                        onClick = {
+                                                            activeSchool = SchoolEntry(
+                                                                id = "manual_temp",
+                                                                name = q.ifBlank { "自定义教务" },
+                                                                systemType = "auto",
+                                                                portalUrl = "https://"
+                                                            )
+                                                            urlText = "https://"
+                                                            desktopMode = true
+                                                            selectedAdapter = PortalAdapterType.AUTO
+                                                            pageErrorBanner = null
+                                                            consoleErrors.clear()
+                                                            showWebViewStage = true
+                                                        },
+                                                        modifier = Modifier.weight(1f),
+                                                        shape = RoundedCornerShape(10.dp)
+                                                    ) { Text("手动输网址", fontSize = 12.sp) }
+                                                }
                                             }
                                         }
                                     }
@@ -424,6 +510,31 @@ class PortalImportActivity : ComponentActivity() {
                                     }
                                     webViewRef?.loadUrl(target)
                                 }) { Text("访问", fontWeight = FontWeight.SemiBold) }
+                            }
+
+                            // Entrance switcher pills when a school has multiple portals (e.g. WebVPN / Intranet / CAS)
+                            activeSchool?.altUrls?.takeIf { it.isNotEmpty() }?.let { links ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState())
+                                        .padding(horizontal = 12.dp, vertical = 2.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    links.forEach { link ->
+                                        val active = urlText.trim().startsWith(link.url.trimEnd('/'))
+                                        PureSelectablePill(
+                                            label = link.label,
+                                            selected = active,
+                                            onClick = {
+                                                urlText = link.url
+                                                pageErrorBanner = null
+                                                webViewRef?.loadUrl(link.url)
+                                            }
+                                        )
+                                    }
+                                }
                             }
 
                             // Adapter + Diagnostics row

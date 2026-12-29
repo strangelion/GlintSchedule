@@ -6,13 +6,21 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
 @Serializable
+data class PortalLink(
+    val label: String,
+    val url: String
+)
+
+@Serializable
 data class SchoolEntry(
     val id: String,
     val name: String,
     val shortNames: List<String> = emptyList(),
     val pinyin: String = "",
+    val province: String = "",
     val systemType: String = "auto",
     val portalUrl: String = "",
+    val altUrls: List<PortalLink> = emptyList(),
     val desktopUa: Boolean = true,
     val notes: String = "",
     val providerJs: String? = null,
@@ -47,9 +55,11 @@ object SchoolRegistryParser {
         return entries.filter { entry ->
             entry.name.lowercase().contains(q) ||
                 entry.pinyin.lowercase().contains(q) ||
+                entry.province.lowercase().contains(q) ||
                 entry.systemType.lowercase().contains(q) ||
                 entry.notes.lowercase().contains(q) ||
-                entry.shortNames.any { it.lowercase().contains(q) }
+                entry.shortNames.any { it.lowercase().contains(q) } ||
+                entry.altUrls.any { it.label.lowercase().contains(q) || it.url.lowercase().contains(q) }
         }
     }
 }

@@ -237,7 +237,7 @@ object PortalParsersJs {
 
   function parseNewZf(doc) {
     var out = [];
-    var items = doc.querySelectorAll('.timetable_con, #kbgrid_table_0 td .timetable_con');
+    var items = doc.querySelectorAll('.timetable_con, #kbgrid_table_0 td .timetable_con, #ylkbTable .timetable_con, .kbappTimetableCourseRenderCourseItem');
     items.forEach(function(item) {
       var td = item.closest('td');
       var day = 1, startSec = 1, endSec = 2;
@@ -299,6 +299,146 @@ object PortalParsersJs {
         out.push({ name: name, teacher: teacher, location: room, dayOfWeek: day, startSection: s, endSection: e, weeks: weeks });
       });
     });
+    return out;
+  }
+
+  function parseOldZf(doc) {
+    var out = [];
+    var table = doc.querySelector('#Table1, #Table6, table.blacktab');
+    if (!table || !table.rows || table.rows.length < 3) return out;
+    var dayMap = { '一': 1, '二': 2, '三': 3, '四': 4, '五': 5, '六': 6, '日': 7, '天': 7 };
+    var headerCells = table.rows[0].cells;
+    var dayCols = [];
+    for (var c = 0; c < headerCells.length; c++) {
+      var ht = clean(headerCells[c].textContent);
+      var hm = ht.match(/(?:星期|周)\s*([一二三四五六日天])/);
+      if (hm && dayMap[hm[1]]) {
+        var hr = headerCells[c].getBoundingClientRect();
+        dayCols.push({ day: dayMap[hm[1]], left: hr.left, right: hr.right });
+      }
+    }
+    if (dayCols.length < 5) return out;
+    for (var r = 1; r < table.rows.length; r++) {
+      var cells = table.rows[r].cells;
+      for (var ci = 0; ci < cells.length; ci++) {
+        var td = cells[ci];
+        var html = td.innerHTML || '';
+        if (!clean(td.textContent) || clean(td.textContent).length < 4) continue;
+        var cr = td.getBoundingClientRect();
+        var cx = (cr.left + cr.right) / 2;
+        var day = null;
+        var bestDist = 1e9;
+        for (var d = 0; d < dayCols.length; d++) {
+          var col = dayCols[d];
+          if (col.right <= col.left) continue;
+          if (cx >= col.left - 6 && cx <= col.right + 6) { day = col.day; break; }
+          var dist = Math.abs(cx - (col.left + col.right) / 2);
+          if (dist < bestDist) { bestDist = dist; day = col.day; }
+        }
+        if (!day) continue;
+        var parts = html.split(/<br\s*\/?>\s*<br\s*\/?>/i);
+        parts.forEach(function(blk) {
+          var lines = blk.split(/<br\s*\/?>/i).map(function(l) {
+            var tmp = doc.createElement('div');
+            tmp.innerHTML = l;
+            return clean(tmp.textContent);
+          }).filter(Boolean);
+          if (lines.length < 2) return;
+          var name = lines[0];
+          if (isGarbageCourseName(name)) return;
+          var joined = lines.join(' ');
+          var dm = joined.match(/周([一二三四五六日天])第([\d,]+)节/);
+          var parsedDay = dm && dayMap[dm[1]] ? dayMap[dm[1]] : day;
+          var startSec = r, endSec = r + Math.max(0, (td.rowSpan || 1) - 1);
+          if (dm && dm[2]) {
+            var nums = dm[2].split(',').map(function(x) { return parseInt(x, 10); }).filter(Boolean);
+            if (nums.length > 0) { startSec = Math.min.apply(null, nums); endSec = Math.max.apply(null, nums); }
+          } else {
+            var sec = parseSections(joined);
+            if (sec) { startSec = sec[0]; endSec = sec[1]; }
+          }
+          var wm = joined.match(/\{第?([^}]+)\}/);
+          var weeks = wm ? clean(wm[1]) : parseWeeks(joined);
+          var teacher = lines[2] || '';
+          var loc = lines[3] || '';
+          if (teacher && /楼|室|馆|教|\d{3}/.test(teacher) && !loc) { loc = teacher; teacher = ''; }
+          out.push({ name: name, teacher: teacher, location: loc, dayOfWeek: parsedDay, startSection: startSec, endSection: endSec, weeks: weeks });
+        });
+      }
+    }
+    return out;
+  }
+
+  function parseShuwei(doc) {
+    var out = [];
+    // Strategy 1: canonical Supwisdom/EAMS inline TaskActivity scripts
+    var scripts = doc.querySelectorAll('script');
+    var actRe = /new\s+TaskActivity\(([^)]*)\)/g;
+    var unitRe = /var\s+unitCount\s*=\s*(\d+)/;
+    for (var s = 0; s < scripts.length; s++) {
+      var code = scripts[s].textContent || '';
+      if (code.indexOf('TaskActivity') === -1) continue;
+      var um = code.match(unitRe);
+      var unitCount = um ? parseInt(um[1], 10) : 12;
+      var chunks = code.split(/activity\s*=\s*new\s+TaskActivity\(/);
+      for (var i = 1; i < chunks.length; i++) {
+        var chunk = chunks[i];
+        var argsEnd = chunk.indexOf(');');
+        if (argsEnd === -1) continue;
+        var argsRaw = chunk.slice(0, argsEnd);
+        var args = [];
+        var argRe = /"([^"]*)"|'([^']*)'/g;
+        var am;
+        while ((am = argRe.exec(argsRaw)) !== null) {
+          args.push(am[1] !== undefined ? am[1] : (am[2] || ''));
+        }
+        if (args.length < 7) continue;
+        var teacher = clean(args[1]);
+        var name = clean(args[3]).replace(/\([^)]*\)$/, '');
+        var room = clean(args[5]);
+        var validWeeks = args[6] || '';
+        if (isGarbageCourseName(name)) continue;
+        var weekList = [];
+        for (var wi = 1; wi < validWeeks.length && wi <= 30; wi++) {
+          if (validWeeks.charAt(wi) === '1') weekList.push(wi);
+        }
+        var dayUnitPairs = [];
+        var idxRe = /index\s*=\s*(\d+)\s*\*\s*unitCount\s*\+\s*(\d+)/g;
+        var im;
+        while ((im = idxRe.exec(chunk)) !== null) {
+          dayUnitPairs.push([parseInt(im[1], 10) + 1, parseInt(im[2], 10) + 1]);
+        }
+        var byDay = {};
+        dayUnitPairs.forEach(function(p) {
+          if (p[0] >= 1 && p[0] <= 7) {
+            if (!byDay[p[0]]) byDay[p[0]] = [];
+            byDay[p[0]].push(p[1]);
+          }
+        });
+        Object.keys(byDay).forEach(function(dk) {
+          var units = byDay[dk].sort(function(a, b) { return a - b; });
+          var startSec = units[0];
+          var endSec = units[units.length - 1];
+          out.push({
+            name: name,
+            teacher: teacher,
+            location: room,
+            dayOfWeek: parseInt(dk, 10),
+            startSection: startSec,
+            endSection: Math.min(unitCount, Math.max(startSec, endSec)),
+            weekList: weekList.length > 0 ? weekList : undefined,
+            weeks: weekList.length === 0 ? '1-16周' : undefined
+          });
+        });
+      }
+    }
+    if (out.length > 0) return out;
+    // Strategy 2: fallback to #manualArrangeCourseTable grid
+    var manual = doc.querySelector('#manualArrangeCourseTable');
+    if (manual) {
+      var temp = parseTableHeuristic(doc);
+      if (temp.length > 0) return temp;
+    }
     return out;
   }
 
@@ -640,6 +780,14 @@ object PortalParsersJs {
     if (mode === 'new_zf' || (mode === 'auto' && results.length === 0)) {
       var a = parseNewZf(doc);
       if (a.length > 0) { results = results.concat(a); if (mode === 'new_zf') break; }
+    }
+    if (mode === 'old_zf' || (mode === 'auto' && results.length === 0)) {
+      var oz = parseOldZf(doc);
+      if (oz.length > 0) { results = results.concat(oz); if (mode === 'old_zf') break; }
+    }
+    if (mode === 'shuwei' || (mode === 'auto' && results.length === 0)) {
+      var sw = parseShuwei(doc);
+      if (sw.length > 0) { results = results.concat(sw); if (mode === 'shuwei') break; }
     }
     if (mode === 'qiangzhi' || (mode === 'auto' && results.length === 0)) {
       var b = parseQiangZhi(doc);
