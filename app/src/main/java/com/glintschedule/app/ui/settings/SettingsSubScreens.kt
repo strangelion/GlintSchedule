@@ -1094,6 +1094,8 @@ private fun WidgetShowcaseGallery(
     val shortcutGranted = remember(permTick) {
         AppShortcutHelper.isDesktopShortcutPermissionGranted(context)
     }
+    val hideFinished by ThemePrefs.widgetHideFinished.collectAsState()
+    val autoTomorrow by ThemePrefs.widgetAutoTomorrow.collectAsState()
     var pendingPinClass by remember { mutableStateOf<Class<*>?>(null) }
 
     val items = remember {
@@ -1206,6 +1208,19 @@ private fun WidgetShowcaseGallery(
                 Text("开启「桌面快捷方式」权限", fontSize = 12.sp, color = colors.warning)
             }
         }
+
+        SwitchRow(
+            title = "自动隐藏已结束课程",
+            subtitle = "下课后从 4×2 / 4×4 列表中隐藏，仅留进行中与待上课程",
+            checked = hideFinished,
+            onCheckedChange = { ThemePrefs.setWidgetHideFinished(context, it) }
+        )
+        SwitchRow(
+            title = "今日结课后自动显示明日课程",
+            subtitle = "今日无课或最后一节下课后，2×2 与 4×2 自动切为明日课表",
+            checked = autoTomorrow,
+            onCheckedChange = { ThemePrefs.setWidgetAutoTomorrow(context, it) }
+        )
 
         Text(
             "也可长按桌面空白处 → 添加小组件 → 安卓小部件 → 搜索「琉课」添加，支持自由拖拽调整大小。",

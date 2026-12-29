@@ -9,14 +9,18 @@ import android.net.Uri
 import android.widget.RemoteViews
 import com.glintschedule.app.GlintScheduleApp
 import com.glintschedule.app.R
+import com.glintschedule.app.data.prefs.ThemePrefs
+import com.glintschedule.app.engine.ScheduleCalculator
 import com.glintschedule.app.util.WeekMaskUtils
 import kotlinx.coroutines.runBlocking
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 
 class TodayWidgetProvider : AppWidgetProvider() {
 
     override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
+        ThemePrefs.init(context)
         for (appWidgetId in appWidgetIds) {
             updateWidget(context, appWidgetManager, appWidgetId)
         }
@@ -32,14 +36,38 @@ class TodayWidgetProvider : AppWidgetProvider() {
     private fun updateWidget(context: Context, manager: AppWidgetManager, appWidgetId: Int) {
         val views = RemoteViews(context.packageName, R.layout.widget_today)
         val today = LocalDate.now()
-        val statusLabel = runCatching {
-            val app = context.applicationContext as GlintScheduleApp
-            val cfg = runBlocking { app.container.repository.getSemesterConfig() }
-            WeekMaskUtils.formatSemesterStatus(cfg.startDateEpochDay, cfg.totalWeeks, today)
-        }.getOrDefault("第1周")
+        val tomorrow = today.plusDays(1)
+        val now = LocalDateTime.now()
+        val hideFinished = ThemePrefs.widgetHideFinished.value
+        val autoTomorrow = ThemePrefs.widgetAutoTomorrow.value
 
-        val dateStr = today.format(DateTimeFormatter.ofPattern("M月d日"))
-        views.setTextViewText(R.id.tv_today_subtitle, "$statusLabel · $dateStr ${WeekMaskUtils.dayOfWeekLabel(today.dayOfWeek.value)}")
+        val (statusLabel, isTomorrow, allFinished) = runCatching {
+            val app = context.applicationContext as GlintScheduleApp
+            runBlocking {
+                val cfg = app.container.repository.getSemesterConfig()
+                val courses = app.container.repository.getAllCoursesWithSessions()
+                val times = app.container.repository.getSectionTimes()
+                val exceptions = app.container.repository.getExceptions()
+                val daySwaps = app.container.repository.getDaySwaps()
+                val tList = ScheduleCalculator.getClassesForDate(today, cfg, courses, times, exceptions, daySwaps)
+                val nList = ScheduleCalculator.getClassesForDate(tomorrow, cfg, courses, times, exceptions, daySwaps)
+                val res = WidgetDisplayResolver.resolve(today, tomorrow, now, tList, nList, hideFinished, autoTomorrow)
+                val label = WeekMaskUtils.formatSemesterStatus(cfg.startDateEpochDay, cfg.totalWeeks, res.displayDate)
+                Triple(label, res.isTomorrow, res.allTodayFinished)
+            }
+        }.getOrDefault(Triple("第1周", false, false))
+
+        val displayDate = if (isTomorrow) tomorrow else today
+        val dateStr = displayDate.format(DateTimeFormatter.ofPattern("M月d日"))
+        views.setTextViewText(R.id.tv_today_title, if (isTomorrow) "明日课表" else "今日课表")
+        views.setTextViewText(
+            R.id.tv_today_subtitle,
+            "$statusLabel · $dateStr ${WeekMaskUtils.dayOfWeekLabel(displayDate.dayOfWeek.value)}"
+        )
+        views.setTextViewText(
+            R.id.tv_today_empty,
+            if (allFinished) "今日已结课，好好休息" else "今日无课，好好休息"
+        )
 
         val openAppIntent = WidgetUpdater.openAppPendingIntent(context, 200 + appWidgetId)
         views.setOnClickPendingIntent(R.id.widget_today_root, openAppIntent)

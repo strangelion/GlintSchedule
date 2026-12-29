@@ -8,6 +8,7 @@ import com.glintschedule.app.ui.theme.CourseCardStyle
 import com.glintschedule.app.ui.theme.OverlapDisplayMode
 import com.glintschedule.app.ui.theme.ThemeCssCodec
 import com.glintschedule.app.ui.theme.ThemeStyleSheet
+import com.glintschedule.app.widget.WidgetUpdater
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -82,6 +83,8 @@ object ThemePrefs {
     private const val KEY_LIQUID_GLASS_STYLE = "liquid_glass_style"
     private const val KEY_ISLAND_MODE = "island_mode"
     private const val KEY_AUTO_HIDE_DOCK = "auto_hide_dock"
+    private const val KEY_WIDGET_HIDE_FINISHED = "widget_hide_finished"
+    private const val KEY_WIDGET_AUTO_TOMORROW = "widget_auto_tomorrow"
     private const val KEY_SYSTEM_STYLE = "system_ui_style"
     private const val KEY_MOTION_PRESET = "motion_preset"
     private const val KEY_PREDICTIVE_BACK = "predictive_back"
@@ -128,6 +131,12 @@ object ThemePrefs {
 
     private val _autoHideDock = MutableStateFlow(true)
     val autoHideDock: StateFlow<Boolean> = _autoHideDock.asStateFlow()
+
+    private val _widgetHideFinished = MutableStateFlow(true)
+    val widgetHideFinished: StateFlow<Boolean> = _widgetHideFinished.asStateFlow()
+
+    private val _widgetAutoTomorrow = MutableStateFlow(true)
+    val widgetAutoTomorrow: StateFlow<Boolean> = _widgetAutoTomorrow.asStateFlow()
 
     private val _systemStyle = MutableStateFlow(SystemUiStyle.GLINT)
     val systemStyle: StateFlow<SystemUiStyle> = _systemStyle.asStateFlow()
@@ -217,6 +226,8 @@ object ThemePrefs {
         _islandMode.value = runCatching { IslandMode.valueOf(rawIsland ?: IslandMode.AUTO.name) }
             .getOrDefault(IslandMode.AUTO)
         _autoHideDock.value = prefs.getBoolean(KEY_AUTO_HIDE_DOCK, true)
+        _widgetHideFinished.value = prefs.getBoolean(KEY_WIDGET_HIDE_FINISHED, true)
+        _widgetAutoTomorrow.value = prefs.getBoolean(KEY_WIDGET_AUTO_TOMORROW, true)
         val rawStyle = prefs.getString(KEY_SYSTEM_STYLE, SystemUiStyle.GLINT.name)
         _systemStyle.value = runCatching { SystemUiStyle.valueOf(rawStyle ?: SystemUiStyle.GLINT.name) }
             .getOrDefault(SystemUiStyle.GLINT)
@@ -292,6 +303,18 @@ object ThemePrefs {
     fun setAutoHideDock(context: Context, enabled: Boolean) {
         _autoHideDock.value = enabled
         prefs(context).edit().putBoolean(KEY_AUTO_HIDE_DOCK, enabled).apply()
+    }
+
+    fun setWidgetHideFinished(context: Context, enabled: Boolean) {
+        _widgetHideFinished.value = enabled
+        prefs(context).edit().putBoolean(KEY_WIDGET_HIDE_FINISHED, enabled).apply()
+        WidgetUpdater.updateAllWidgets(context)
+    }
+
+    fun setWidgetAutoTomorrow(context: Context, enabled: Boolean) {
+        _widgetAutoTomorrow.value = enabled
+        prefs(context).edit().putBoolean(KEY_WIDGET_AUTO_TOMORROW, enabled).apply()
+        WidgetUpdater.updateAllWidgets(context)
     }
 
     fun setSystemStyle(context: Context, style: SystemUiStyle) {

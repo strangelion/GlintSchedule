@@ -7,7 +7,51 @@ import android.content.Context
 import android.content.Intent
 import com.glintschedule.app.MainActivity
 import com.glintschedule.app.R
+import com.glintschedule.app.engine.ResolvedClassInstance
 import com.glintschedule.app.util.AppShortcutHelper
+import java.time.LocalDate
+import java.time.LocalDateTime
+
+data class WidgetDayResult(
+    val displayDate: LocalDate,
+    val isTomorrow: Boolean,
+    val items: List<ResolvedClassInstance>,
+    val allTodayFinished: Boolean
+)
+
+/**
+ * Pure resolver controlling whether widgets hide ended classes today
+ * and automatically switch over to tomorrow's schedule once today is done.
+ */
+object WidgetDisplayResolver {
+    fun resolve(
+        today: LocalDate,
+        tomorrow: LocalDate,
+        now: LocalDateTime,
+        todayClasses: List<ResolvedClassInstance>,
+        tomorrowClasses: List<ResolvedClassInstance>,
+        hideFinished: Boolean,
+        autoTomorrow: Boolean
+    ): WidgetDayResult {
+        val remainingToday = todayClasses.filter { !now.isAfter(it.endDateTime) }
+        val allFinished = todayClasses.isNotEmpty() && remainingToday.isEmpty()
+        if (autoTomorrow && remainingToday.isEmpty() && tomorrowClasses.isNotEmpty()) {
+            return WidgetDayResult(
+                displayDate = tomorrow,
+                isTomorrow = true,
+                items = tomorrowClasses,
+                allTodayFinished = allFinished
+            )
+        }
+        val shown = if (hideFinished) remainingToday else todayClasses
+        return WidgetDayResult(
+            displayDate = today,
+            isTomorrow = false,
+            items = shown,
+            allTodayFinished = allFinished
+        )
+    }
+}
 
 object WidgetUpdater {
 

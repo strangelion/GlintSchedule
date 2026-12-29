@@ -7,6 +7,7 @@ import android.widget.RemoteViews
 import android.widget.RemoteViewsService
 import com.glintschedule.app.GlintScheduleApp
 import com.glintschedule.app.R
+import com.glintschedule.app.data.prefs.ThemePrefs
 import com.glintschedule.app.engine.ResolvedClassInstance
 import com.glintschedule.app.engine.ScheduleCalculator
 import kotlinx.coroutines.runBlocking
@@ -24,21 +25,32 @@ private class TodayRemoteViewsFactory(
 ) : RemoteViewsService.RemoteViewsFactory {
 
     private var items: List<ResolvedClassInstance> = emptyList()
+    private var isTomorrowMode: Boolean = false
     private val fmt = DateTimeFormatter.ofPattern("HH:mm")
 
     override fun onCreate() {}
 
     override fun onDataSetChanged() {
+        ThemePrefs.init(context)
         val app = context.applicationContext as? GlintScheduleApp ?: return
+        val hideFinished = ThemePrefs.widgetHideFinished.value
+        val autoTomorrow = ThemePrefs.widgetAutoTomorrow.value
+        val today = LocalDate.now()
+        val tomorrow = today.plusDays(1)
+        val now = LocalDateTime.now()
         runCatching {
-            items = runBlocking {
+            val res = runBlocking {
                 val cfg = app.container.repository.getSemesterConfig()
                 val courses = app.container.repository.getAllCoursesWithSessions()
                 val times = app.container.repository.getSectionTimes()
                 val exceptions = app.container.repository.getExceptions()
                 val daySwaps = app.container.repository.getDaySwaps()
-                ScheduleCalculator.getClassesForDate(LocalDate.now(), cfg, courses, times, exceptions, daySwaps)
+                val tList = ScheduleCalculator.getClassesForDate(today, cfg, courses, times, exceptions, daySwaps)
+                val nList = ScheduleCalculator.getClassesForDate(tomorrow, cfg, courses, times, exceptions, daySwaps)
+                WidgetDisplayResolver.resolve(today, tomorrow, now, tList, nList, hideFinished, autoTomorrow)
             }
+            items = res.items
+            isTomorrowMode = res.isTomorrow
         }
     }
 
@@ -58,6 +70,7 @@ private class TodayRemoteViewsFactory(
         rv.setTextViewText(R.id.tv_item_name, item.course.name)
         rv.setTextViewText(R.id.tv_item_meta, "$timeRange$loc")
         val status = when {
+            isTomorrowMode -> "明日"
             now.isAfter(item.endDateTime) -> "已结束"
             !now.isBefore(item.startDateTime) -> "上课中"
             else -> "待上课"

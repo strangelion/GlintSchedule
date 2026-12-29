@@ -10,6 +10,7 @@ import android.view.View
 import android.widget.RemoteViews
 import com.glintschedule.app.GlintScheduleApp
 import com.glintschedule.app.R
+import com.glintschedule.app.data.prefs.ThemePrefs
 import com.glintschedule.app.engine.ScheduleCalculator
 import com.glintschedule.app.util.WeekMaskUtils
 import kotlinx.coroutines.runBlocking
@@ -38,6 +39,8 @@ class AgendaWidgetProvider : AppWidgetProvider() {
     }
 
     override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
+        ThemePrefs.init(context)
+        val hideFinished = ThemePrefs.widgetHideFinished.value
         val today = LocalDate.now()
         val tomorrow = today.plusDays(1)
         val now = LocalDateTime.now()
@@ -59,20 +62,26 @@ class AgendaWidgetProvider : AppWidgetProvider() {
         }.getOrElse { Triple("第1周", emptyList(), emptyList()) }
 
         val (statusLabel, todayList, tmrList) = payload
+        val shownToday = if (hideFinished) todayList.filter { !now.isAfter(it.endDateTime) } else todayList
+        val allFinished = todayList.isNotEmpty() && shownToday.isEmpty()
         val dateStr = today.format(DateTimeFormatter.ofPattern("M月d日"))
 
         for (id in appWidgetIds) {
             val rv = RemoteViews(context.packageName, R.layout.widget_agenda)
             rv.setTextViewText(R.id.tv_agenda_subtitle, "$statusLabel · $dateStr ${WeekMaskUtils.dayOfWeekLabel(today.dayOfWeek.value)}")
 
-            if (todayList.isEmpty()) {
+            if (shownToday.isEmpty()) {
+                rv.setTextViewText(
+                    R.id.tv_agenda_today_empty,
+                    if (allFinished) "今日已结课，好好休息" else "今日无课，好好休息"
+                )
                 rv.setViewVisibility(R.id.tv_agenda_today_empty, View.VISIBLE)
                 rv.setViewVisibility(R.id.ll_agenda_today_list, View.GONE)
             } else {
                 rv.setViewVisibility(R.id.tv_agenda_today_empty, View.GONE)
                 rv.setViewVisibility(R.id.ll_agenda_today_list, View.VISIBLE)
                 for (i in 0 until 5) {
-                    val item = todayList.getOrNull(i)
+                    val item = shownToday.getOrNull(i)
                     if (item == null) {
                         rv.setViewVisibility(rowIds[i], View.GONE)
                     } else {
