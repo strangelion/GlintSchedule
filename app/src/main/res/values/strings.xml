@@ -1,0 +1,16 @@
+<resources>
+    <string name="app_name">琉课</string>
+    <string name="widget_today_name">今日课表</string>
+    <string name="widget_today_desc">在桌面直观查看今日课程、时间与教室</string>
+    <string name="widget_week_name">本周课表</string>
+    <string name="widget_week_desc">一周七天课程总览，高亮显示今天</string>
+    <string name="widget_empty_today">今日无课，好好休息</string>
+    <string name="channel_strong_alarm_name">课前强提醒（闹钟级）</string>
+    <string name="channel_strong_alarm_desc">用于全屏锁屏课前强提醒，确保重要课程不会错过</string>
+    <string name="channel_class_reminder_name">课前提醒</string>
+    <string name="channel_class_reminder_desc">上课前常规通知与快捷操作</string>
+    <string name="channel_post_class_name">课后提醒与作业</string>
+    <string name="channel_post_class_desc">下课后状态恢复提示与快速记录作业</string>
+    <string name="channel_ongoing_status_name">当前/下节课程倒计时</string>
+    <string name="channel_ongoing_status_desc">通知栏静默显示课程倒计时与教室</string>
+</resources>

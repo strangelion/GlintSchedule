@@ -1,0 +1,230 @@
+package com.pureschedule.app.ui.tasks
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.DeleteSweep
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.pureschedule.app.data.db.CourseTaskEntity
+import com.pureschedule.app.model.TaskTriggerPhase
+import com.pureschedule.app.ui.schedule.AppUiState
+import com.pureschedule.app.ui.theme.LocalPureColors
+import com.pureschedule.app.ui.theme.PureCard
+import com.pureschedule.app.ui.theme.PureHeaderBar
+import com.pureschedule.app.ui.theme.PureIconActionButton
+import com.pureschedule.app.ui.theme.PureSegmentedControl
+import com.pureschedule.app.ui.theme.PureSelectablePill
+import com.pureschedule.app.ui.theme.PureSquircleFab
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun TasksScreen(
+    state: AppUiState,
+    onAddTask: (courseId: Long?, title: String, phase: TaskTriggerPhase, isRecurring: Boolean) -> Unit,
+    onToggleTask: (CourseTaskEntity) -> Unit,
+    onDeleteTask: (CourseTaskEntity) -> Unit,
+    onDeleteCompleted: () -> Unit
+) {
+    val colors = LocalPureColors.current
+    val tabs = listOf("全部", "课前", "课后", "已完成")
+    var selectedTab by remember { mutableIntStateOf(0) }
+    var showAddDialog by remember { mutableStateOf(false) }
+
+    val courseNameMap = remember(state.courses) {
+        state.courses.associate { it.course.id to it.course.name }
+    }
+
+    val filteredTasks = remember(state.tasks, selectedTab) {
+        when (selectedTab) {
+            1 -> state.tasks.filter { !it.completed && it.triggerPhase == TaskTriggerPhase.PRE_CLASS.name }
+            2 -> state.tasks.filter { !it.completed && it.triggerPhase == TaskTriggerPhase.POST_CLASS.name }
+            3 -> state.tasks.filter { it.completed }
+            else -> state.tasks.filter { !it.completed }
+        }
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            PureHeaderBar(
+                title = "清单与作业",
+                subtitle = "课前自动附带 · 课后通知秒记",
+                actions = {
+                    if (state.tasks.any { it.completed }) {
+                        PureIconActionButton(
+                            icon = Icons.Rounded.DeleteSweep,
+                            contentDescription = "清理已完成",
+                            onClick = onDeleteCompleted
+                        )
+                    }
+                }
+            )
+
+            PureSegmentedControl(
+                items = tabs,
+                selectedIndex = selectedTab,
+                onSelect = { selectedTab = it },
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+            )
+
+            if (filteredTasks.isEmpty()) {
+                Column(
+                    modifier = Modifier.fillMaxSize().padding(32.dp),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text("暂无待办事项", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = colors.textSecondary)
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "课前准备项会在课前提醒自动附带显示；课后作业也可在通知栏直接回复记录。",
+                        fontSize = 12.sp,
+                        color = colors.textMuted
+                    )
+                }
+            } else {
+                LazyColumn(
+                    contentPadding = PaddingValues(14.dp, 4.dp, 14.dp, 96.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(filteredTasks, key = { it.id }) { task ->
+                        val phaseLabel = runCatching { TaskTriggerPhase.valueOf(task.triggerPhase).label }.getOrDefault("待办")
+                        val courseName = task.courseId?.let { courseNameMap[it] } ?: "通用课程"
+
+                        PureCard(cornerRadius = 14.dp) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Checkbox(checked = task.completed, onCheckedChange = { onToggleTask(task) })
+                                Column(modifier = Modifier.weight(1f).padding(horizontal = 4.dp)) {
+                                    Text(
+                                        text = task.title,
+                                        fontWeight = FontWeight.Medium,
+                                        color = if (task.completed) colors.textMuted else colors.textPrimary,
+                                        textDecoration = if (task.completed) TextDecoration.LineThrough else TextDecoration.None
+                                    )
+                                    Spacer(Modifier.height(3.dp))
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(5.dp))
+                                                .background(colors.accentSoft)
+                                                .padding(horizontal = 6.dp, vertical = 1.dp)
+                                        ) {
+                                            Text(phaseLabel, fontSize = 10.sp, color = colors.accent, fontWeight = FontWeight.SemiBold)
+                                        }
+                                        Text(
+                                            text = courseName + if (task.isRecurring) " · 每次提醒" else "",
+                                            fontSize = 11.sp,
+                                            color = colors.textSecondary
+                                        )
+                                    }
+                                }
+                                IconButton(onClick = { onDeleteTask(task) }) {
+                                    Icon(Icons.Rounded.Delete, contentDescription = "删除", tint = colors.textMuted)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        PureSquircleFab(
+            icon = Icons.Rounded.Add,
+            contentDescription = "新增待办",
+            onClick = { showAddDialog = true },
+            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 92.dp)
+        )
+    }
+
+    if (showAddDialog) {
+        var title by remember { mutableStateOf("") }
+        var phase by remember { mutableStateOf(TaskTriggerPhase.PRE_CLASS) }
+        var selectedCourseId by remember { mutableStateOf<Long?>(null) }
+        var isRecurring by remember { mutableStateOf(false) }
+
+        AlertDialog(
+            onDismissRequest = { showAddDialog = false },
+            title = { Text("新建课前清单 / 作业") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = title,
+                        onValueChange = { title = it },
+                        label = { Text("待办内容 *") },
+                        placeholder = { Text("如：带实验报告、交第3章习题") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Text("提醒阶段", fontSize = 12.sp, color = colors.textSecondary)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        TaskTriggerPhase.entries.forEach { p ->
+                            PureSelectablePill(label = p.label, selected = phase == p, onClick = { phase = p })
+                        }
+                    }
+                    Text("关联课程", fontSize = 12.sp, color = colors.textSecondary)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        PureSelectablePill(label = "通用", selected = selectedCourseId == null, onClick = { selectedCourseId = null })
+                        state.courses.take(8).forEach { cws ->
+                            PureSelectablePill(
+                                label = cws.course.name,
+                                selected = selectedCourseId == cws.course.id,
+                                onClick = { selectedCourseId = cws.course.id }
+                            )
+                        }
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("每次上课时都提醒", modifier = Modifier.weight(1f), fontSize = 13.sp)
+                        Switch(checked = isRecurring, onCheckedChange = { isRecurring = it })
+                    }
+                }
+            },
+            dismissButton = { TextButton(onClick = { showAddDialog = false }) { Text("取消") } },
+            confirmButton = {
+                TextButton(
+                    enabled = title.isNotBlank(),
+                    onClick = {
+                        onAddTask(selectedCourseId, title, phase, isRecurring)
+                        showAddDialog = false
+                    }
+                ) { Text("添加") }
+            }
+        )
+    }
+}

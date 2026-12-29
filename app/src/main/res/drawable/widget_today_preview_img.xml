@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="320dp"
+    android:height="210dp"
+    android:viewportWidth="320"
+    android:viewportHeight="210">
+    <!-- Outer porcelain card -->
+    <path
+        android:fillColor="#F7FAFE"
+        android:pathData="M24,0 L296,0 A24,24 0 0,1 320,24 L320,186 A24,24 0 0,1 296,210 L24,210 A24,24 0 0,1 0,186 L0,24 A24,24 0 0,1 24,0 Z" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M24,1 L296,1 A23,23 0 0,1 319,24 L319,186 A23,23 0 0,1 296,209 L24,209 A23,23 0 0,1 1,186 L1,24 A23,23 0 0,1 24,1 Z"
+        android:strokeWidth="1.5"
+        android:strokeColor="#DCE6F2" />
+
+    <!-- Header bar placeholder -->
+    <path android:fillColor="#1A2630" android:pathData="M20,20 h78 a5,5 0 0,1 0,10 h-78 a5,5 0 0,1 0,-10 Z" />
+    <path android:fillColor="#94A3B8" android:pathData="M226,21 h74 a4,4 0 0,1 0,8 h-74 a4,4 0 0,1 0,-8 Z" />
+
+    <!-- Course Row 1 (blue) -->
+    <path android:fillColor="#FFFFFF" android:pathData="M20,48 h280 a12,12 0 0,1 12,12 v22 a12,12 0 0,1 -12,12 h-280 a12,12 0 0,1 -12,-12 v-22 a12,12 0 0,1 12,-12 Z" />
+    <path android:fillColor="#E2ECF7" android:pathData="M20,48 h280 a12,12 0 0,1 12,12 v22 a12,12 0 0,1 -12,12 h-280 a12,12 0 0,1 -12,-12 v-22 a12,12 0 0,1 12,-12 Z" />
+    <path android:fillColor="#2563EB" android:pathData="M20,56 h5 a2.5,2.5 0 0,1 0,30 h-5 a2.5,2.5 0 0,1 0,-30 Z" />
+    <path android:fillColor="#1E3A8A" android:pathData="M38,59 h102 a4,4 0 0,1 0,8 h-102 a4,4 0 0,1 0,-8 Z" />
+    <path android:fillColor="#64748B" android:pathData="M38,75 h148 a3.5,3.5 0 0,1 0,7 h-148 a3.5,3.5 0 0,1 0,-7 Z" />
+
+    <!-- Course Row 2 (teal) -->
+    <path android:fillColor="#E3F5F2" android:pathData="M20,104 h280 a12,12 0 0,1 12,12 v22 a12,12 0 0,1 -12,12 h-280 a12,12 0 0,1 -12,-12 v-22 a12,12 0 0,1 12,-12 Z" />
+    <path android:fillColor="#0D9488" android:pathData="M20,112 h5 a2.5,2.5 0 0,1 0,30 h-5 a2.5,2.5 0 0,1 0,-30 Z" />
+    <path android:fillColor="#115E59" android:pathData="M38,115 h84 a4,4 0 0,1 0,8 h-84 a4,4 0 0,1 0,-8 Z" />
+    <path android:fillColor="#64748B" android:pathData="M38,131 h136 a3.5,3.5 0 0,1 0,7 h-136 a3.5,3.5 0 0,1 0,-7 Z" />
+
+    <!-- Course Row 3 (amber) -->
+    <path android:fillColor="#FDF2E2" android:pathData="M20,160 h280 a12,12 0 0,1 12,12 v18 a12,12 0 0,1 -12,12 h-280 a12,12 0 0,1 -12,-12 v-18 a12,12 0 0,1 12,-12 Z" />
+    <path android:fillColor="#D97706" android:pathData="M20,167 h5 a2.5,2.5 0 0,1 0,28 h-5 a2.5,2.5 0 0,1 0,-28 Z" />
+    <path android:fillColor="#92400E" android:pathData="M38,170 h96 a4,4 0 0,1 0,8 h-96 a4,4 0 0,1 0,-8 Z" />
+    <path android:fillColor="#64748B" android:pathData="M38,185 h156 a3.5,3.5 0 0,1 0,7 h-156 a3.5,3.5 0 0,1 0,-7 Z" />
+</vector>

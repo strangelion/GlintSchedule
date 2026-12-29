@@ -1,0 +1,27 @@
+# Local environment & signing
+local.properties
+*.jks
+*.keystore
+signing.properties
+
+# Gradle & build outputs
+.gradle/
+.kotlin/
+build/
+app/build/
+captures/
+*.apk
+*.aab
+*.ap_
+*.dex
+
+# IDE
+.idea/
+*.iml
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Generated profiling / logs
+*.log
+hs_err_pid*

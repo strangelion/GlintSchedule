@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="320dp"
+    android:height="150dp"
+    android:viewportWidth="320"
+    android:viewportHeight="150">
+    <!-- Outer porcelain card -->
+    <path
+        android:fillColor="#F7FAFE"
+        android:pathData="M22,0 L298,0 A22,22 0 0,1 320,22 L320,128 A22,22 0 0,1 298,150 L22,150 A22,22 0 0,1 0,128 L0,22 A22,22 0 0,1 22,0 Z" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M22,1 L298,1 A21,21 0 0,1 319,22 L319,128 A21,21 0 0,1 298,149 L22,149 A21,21 0 0,1 1,128 L1,22 A21,21 0 0,1 22,1 Z"
+        android:strokeWidth="1.5"
+        android:strokeColor="#DCE6F2" />
+
+    <!-- Header -->
+    <path android:fillColor="#1A2630" android:pathData="M18,16 h88 a4.5,4.5 0 0,1 0,9 h-88 a4.5,4.5 0 0,1 0,-9 Z" />
+    <path android:fillColor="#94A3B8" android:pathData="M254,17 h48 a3.5,3.5 0 0,1 0,7 h-48 a3.5,3.5 0 0,1 0,-7 Z" />
+
+    <!-- 7 Day Columns (x step = 41, width = 36, start = 16) -->
+    <!-- Day 1 -->
+    <path android:fillColor="#EDF2F8" android:pathData="M16,38 h28 a6,6 0 0,1 6,6 v86 a6,6 0 0,1 -6,6 h-28 a6,6 0 0,1 -6,-6 v-86 a6,6 0 0,1 6,-6 Z" />
+    <path android:fillColor="#5B8FB9" android:pathData="M14,56 h26 a4,4 0 0,1 4,4 v22 a4,4 0 0,1 -4,4 h-26 a4,4 0 0,1 -4,-4 v-22 a4,4 0 0,1 4,-4 Z" />
+    <path android:fillColor="#65A88D" android:pathData="M14,94 h26 a4,4 0 0,1 4,4 v20 a4,4 0 0,1 -4,4 h-26 a4,4 0 0,1 -4,-4 v-20 a4,4 0 0,1 4,-4 Z" />
+
+    <!-- Day 2 (TODAY highlighted) -->
+    <path android:fillColor="#DBEAFE" android:pathData="M57,38 h28 a6,6 0 0,1 6,6 v86 a6,6 0 0,1 -6,6 h-28 a6,6 0 0,1 -6,-6 v-86 a6,6 0 0,1 6,-6 Z" />
+    <path android:fillColor="#2563EB" android:pathData="M57,38 h28 a6,6 0 0,1 6,6 v8 h-40 v-8 a6,6 0 0,1 6,-6 Z" />
+    <path android:fillColor="#2563EB" android:pathData="M55,60 h26 a4,4 0 0,1 4,4 v26 a4,4 0 0,1 -4,4 h-26 a4,4 0 0,1 -4,-4 v-26 a4,4 0 0,1 4,-4 Z" />
+
+    <!-- Day 3 -->
+    <path android:fillColor="#EDF2F8" android:pathData="M98,38 h28 a6,6 0 0,1 6,6 v86 a6,6 0 0,1 -6,6 h-28 a6,6 0 0,1 -6,-6 v-86 a6,6 0 0,1 6,-6 Z" />
+    <path android:fillColor="#E09F5A" android:pathData="M96,56 h26 a4,4 0 0,1 4,4 v22 a4,4 0 0,1 -4,4 h-26 a4,4 0 0,1 -4,-4 v-22 a4,4 0 0,1 4,-4 Z" />
+    <path android:fillColor="#9E7BB5" android:pathData="M96,94 h26 a4,4 0 0,1 4,4 v24 a4,4 0 0,1 -4,4 h-26 a4,4 0 0,1 -4,-4 v-24 a4,4 0 0,1 4,-4 Z" />
+
+    <!-- Day 4 -->
+    <path android:fillColor="#EDF2F8" android:pathData="M139,38 h28 a6,6 0 0,1 6,6 v86 a6,6 0 0,1 -6,6 h-28 a6,6 0 0,1 -6,-6 v-86 a6,6 0 0,1 6,-6 Z" />
+    <path android:fillColor="#52A8A8" android:pathData="M137,72 h26 a4,4 0 0,1 4,4 v26 a4,4 0 0,1 -4,4 h-26 a4,4 0 0,1 -4,-4 v-26 a4,4 0 0,1 4,-4 Z" />
+
+    <!-- Day 5 -->
+    <path android:fillColor="#EDF2F8" android:pathData="M180,38 h28 a6,6 0 0,1 6,6 v86 a6,6 0 0,1 -6,6 h-28 a6,6 0 0,1 -6,-6 v-86 a6,6 0 0,1 6,-6 Z" />
+    <path android:fillColor="#D97B7B" android:pathData="M178,56 h26 a4,4 0 0,1 4,4 v22 a4,4 0 0,1 -4,4 h-26 a4,4 0 0,1 -4,-4 v-22 a4,4 0 0,1 4,-4 Z" />
+
+    <!-- Day 6 -->
+    <path android:fillColor="#EDF2F8" android:pathData="M221,38 h28 a6,6 0 0,1 6,6 v86 a6,6 0 0,1 -6,6 h-28 a6,6 0 0,1 -6,-6 v-86 a6,6 0 0,1 6,-6 Z" />
+
+    <!-- Day 7 -->
+    <path android:fillColor="#EDF2F8" android:pathData="M262,38 h28 a6,6 0 0,1 6,6 v86 a6,6 0 0,1 -6,6 h-28 a6,6 0 0,1 -6,-6 v-86 a6,6 0 0,1 6,-6 Z" />
+</vector>

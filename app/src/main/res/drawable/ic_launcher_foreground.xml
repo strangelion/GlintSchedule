@@ -1,0 +1,39 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Strictly inside 32..76 safe zone so no Circle/Squircle/Teardrop/HyperOS mask ever clips it -->
+    <!-- Soft shadow base -->
+    <path
+        android:fillColor="#260B1D47"
+        android:pathData="M38,37 h32 a6,6 0 0,1 6,6 v27 a6,6 0 0,1 -6,6 h-32 a6,6 0 0,1 -6,-6 v-27 a6,6 0 0,1 6,-6 z" />
+    <!-- Main white frosted calendar body (x=33..75, y=35..74) -->
+    <path
+        android:fillColor="#F8FAFC"
+        android:pathData="M39,35 h30 a6,6 0 0,1 6,6 v27 a6,6 0 0,1 -6,6 h-30 a6,6 0 0,1 -6,-6 v-27 a6,6 0 0,1 6,-6 z" />
+    <!-- Header strip -->
+    <path
+        android:fillColor="#DBEAFE"
+        android:pathData="M39,35 h30 a6,6 0 0,1 6,6 v4.5 h-42 v-4.5 a6,6 0 0,1 6,-6 z" />
+    <!-- Subtle binding pins (y=31..38, max radius < 28) -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M43.5,31 h3 a1.5,1.5 0 0,1 1.5,1.5 v4.5 a1.5,1.5 0 0,1 -1.5,1.5 h-3 a1.5,1.5 0 0,1 -1.5,-1.5 v-4.5 a1.5,1.5 0 0,1 1.5,-1.5 z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M61.5,31 h3 a1.5,1.5 0 0,1 1.5,1.5 v4.5 a1.5,1.5 0 0,1 -1.5,1.5 h-3 a1.5,1.5 0 0,1 -1.5,-1.5 v-4.5 a1.5,1.5 0 0,1 1.5,-1.5 z" />
+    <!-- Minimalist schedule blocks -->
+    <path
+        android:fillColor="#2563EB"
+        android:pathData="M39,50 h13 a2.5,2.5 0 0,1 2.5,2.5 v5 a2.5,2.5 0 0,1 -2.5,2.5 h-13 a2.5,2.5 0 0,1 -2.5,-2.5 v-5 a2.5,2.5 0 0,1 2.5,-2.5 z" />
+    <path
+        android:fillColor="#10B981"
+        android:pathData="M59,50 h10 a2.5,2.5 0 0,1 2.5,2.5 v5 a2.5,2.5 0 0,1 -2.5,2.5 h-10 a2.5,2.5 0 0,1 -2.5,-2.5 v-5 a2.5,2.5 0 0,1 2.5,-2.5 z" />
+    <path
+        android:fillColor="#F59E0B"
+        android:pathData="M39,62.5 h17 a2.5,2.5 0 0,1 2.5,2.5 v3 a2.5,2.5 0 0,1 -2.5,2.5 h-17 a2.5,2.5 0 0,1 -2.5,-2.5 v-3 a2.5,2.5 0 0,1 2.5,-2.5 z" />
+    <path
+        android:fillColor="#8B5CF6"
+        android:pathData="M62.5,62.5 h6.5 a2.5,2.5 0 0,1 2.5,2.5 v3 a2.5,2.5 0 0,1 -2.5,2.5 h-6.5 a2.5,2.5 0 0,1 -2.5,-2.5 v-3 a2.5,2.5 0 0,1 2.5,-2.5 z" />
+</vector>
