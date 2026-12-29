@@ -137,8 +137,9 @@ fun liquidGlassTopSheenBrush(isDark: Boolean): Brush = Brush.verticalGradient(
 )
 
 /**
- * Refractive Liquid Glass squircle FAB surface that samples the live backdrop on API 33+
- * and gracefully falls back to Haze blur + crystal accent gradient on older Android versions.
+ * Cycle-free Liquid Glass squircle FAB surface.
+ * Uses Haze live blur (never samples LocalBackdropLayer from inside its own recorded tree,
+ * preventing HWUI RenderNode infinite recursion).
  */
 @Composable
 fun LiquidGlassFabLens(
@@ -149,12 +150,9 @@ fun LiquidGlassFabLens(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit
 ) {
-    val backdropLayer = LocalBackdropLayer.current
     val hazeState = LocalHazeState.current
     val glassStyle by ThemePrefs.liquidGlassStyle.collectAsState()
-    val density = LocalDensity.current
-    var bounds by remember { mutableStateOf(Rect.Zero) }
-    val blurPx = with(density) { glassStyle.blurDp.dp.toPx() }
+    val windowEffect by ThemePrefs.windowEffect.collectAsState()
     val rimBrush = remember(isDark, glassStyle) {
         if (glassStyle == LiquidGlassStyle.PRISM_RAINBOW) liquidGlassRimBrush(isDark, glassStyle)
         else Brush.linearGradient(
@@ -179,29 +177,10 @@ fun LiquidGlassFabLens(
                 spotColor = accentColor.copy(alpha = if (isDark) 0.50f else 0.36f)
             )
             .clip(shape)
-            .onGloballyPositioned { bounds = it.boundsInRoot() }
             .clickable { onClick() },
         contentAlignment = Alignment.Center
     ) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && backdropLayer != null) {
-            Canvas(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        renderEffect = RenderEffect.createBlurEffect(
-                            blurPx, blurPx, Shader.TileMode.CLAMP
-                        ).asComposeRenderEffect()
-                    }
-            ) {
-                if (bounds.width > 0f && bounds.height > 0f &&
-                    backdropLayer.size.width > 0 && backdropLayer.size.height > 0
-                ) {
-                    translate(left = -bounds.left, top = -bounds.top) {
-                        drawLayer(backdropLayer)
-                    }
-                }
-            }
-        } else if (hazeState != null) {
+        if (hazeState != null && windowEffect != WindowEffectMode.NONE) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -209,8 +188,8 @@ fun LiquidGlassFabLens(
                         state = hazeState,
                         style = HazeStyle(
                             backgroundColor = accentColor,
-                            tint = HazeTint(accentColor.copy(alpha = 0.62f)),
-                            blurRadius = 16.dp,
+                            tint = HazeTint(accentColor.copy(alpha = if (isDark) 0.58f else 0.64f)),
+                            blurRadius = glassStyle.blurDp.dp.coerceAtLeast(8.dp),
                             noiseFactor = 0.03f
                         )
                     )
