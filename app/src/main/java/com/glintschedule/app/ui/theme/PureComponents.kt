@@ -132,12 +132,12 @@ fun PureCard(
     onClick: (() -> Unit)? = null,
     backgroundColor: Color? = null,
     borderColor: Color? = null,
-    cornerRadius: Dp = 18.dp,
+    cornerRadius: Dp? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val colors = LocalPureColors.current
     val glass by ThemePrefs.liquidGlass.collectAsState()
-    val shape = RoundedCornerShape(cornerRadius)
+    val shape = RoundedCornerShape(cornerRadius ?: colors.cardRadius)
 
     val fill = backgroundColor ?: if (glass) {
         if (colors.isDark) Color(0xFF171E2A).copy(alpha = 0.72f) else Color.White.copy(alpha = 0.76f)

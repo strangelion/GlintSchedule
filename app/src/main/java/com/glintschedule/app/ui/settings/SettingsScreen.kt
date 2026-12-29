@@ -36,6 +36,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.glintschedule.app.BuildConfig
+import com.glintschedule.app.data.prefs.SystemUiStyle
 import com.glintschedule.app.data.prefs.ThemePrefs
 import com.glintschedule.app.engine.DynamicIslandAdapter
 import com.glintschedule.app.ui.schedule.AppUiState
@@ -62,6 +63,7 @@ fun SettingsScreen(
     val scope = rememberCoroutineScope()
 
     val themeMode by ThemePrefs.mode.collectAsState()
+    val systemStyle by ThemePrefs.systemStyle.collectAsState()
     val liquidGlass by ThemePrefs.liquidGlass.collectAsState()
     val autoHideDock by ThemePrefs.autoHideDock.collectAsState()
     val wallpaperPath by ThemePrefs.wallpaperPath.collectAsState()
@@ -71,6 +73,7 @@ fun SettingsScreen(
     var updateResult by remember { mutableStateOf<UpdateCheckResult?>(null) }
 
     val appearanceSummary = buildList {
+        if (systemStyle != SystemUiStyle.GLINT) add(systemStyle.label)
         add(themeMode.label)
         if (liquidGlass) add("液态玻璃")
         if (wallpaperPath != null) add("已设壁纸")

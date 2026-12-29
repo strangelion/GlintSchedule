@@ -60,6 +60,8 @@ import androidx.compose.ui.unit.sp
 import com.glintschedule.app.data.db.SemesterConfigEntity
 import com.glintschedule.app.data.prefs.AppThemeMode
 import com.glintschedule.app.data.prefs.IslandMode
+import com.glintschedule.app.data.prefs.MotionPreset
+import com.glintschedule.app.data.prefs.SystemUiStyle
 import com.glintschedule.app.data.prefs.ThemePrefs
 import com.glintschedule.app.data.prefs.WallpaperType
 import com.glintschedule.app.engine.DynamicIslandAdapter
@@ -103,6 +105,9 @@ fun AppearanceSettingsScreen(
     val colors = LocalPureColors.current
     val scope = rememberCoroutineScope()
     val themeMode by ThemePrefs.mode.collectAsState()
+    val systemStyle by ThemePrefs.systemStyle.collectAsState()
+    val motionPreset by ThemePrefs.motionPreset.collectAsState()
+    val predictiveBack by ThemePrefs.predictiveBack.collectAsState()
     val liquidGlass by ThemePrefs.liquidGlass.collectAsState()
     val autoHideDock by ThemePrefs.autoHideDock.collectAsState()
     val wallpaperType by ThemePrefs.wallpaperType.collectAsState()
@@ -221,6 +226,74 @@ fun AppearanceSettingsScreen(
                         Spacer(Modifier.width(6.dp))
                         Text("类 CSS 样式表 / 预设主题", fontSize = 13.sp)
                     }
+                }
+            }
+
+            PureSectionTitle("系统风格与交互动效")
+            PureCard {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column {
+                            Text("官方系统风格", fontWeight = FontWeight.Medium, fontSize = 14.sp, color = colors.textPrimary)
+                            Text("${systemStyle.label} · ${systemStyle.tag}", fontSize = 11.5.sp, color = colors.textSecondary)
+                        }
+                        PureSelectablePill(
+                            label = "匹配本机",
+                            selected = false,
+                            onClick = {
+                                val m = Build.MANUFACTURER.lowercase()
+                                val matched = when {
+                                    m.contains("xiaomi") || m.contains("redmi") || m.contains("poco") -> SystemUiStyle.HYPEROS
+                                    m.contains("oppo") || m.contains("oneplus") || m.contains("realme") -> SystemUiStyle.COLOROS
+                                    m.contains("vivo") || m.contains("iqoo") -> SystemUiStyle.ORIGINOS
+                                    m.contains("samsung") -> SystemUiStyle.ONEUI
+                                    else -> SystemUiStyle.GLINT
+                                }
+                                ThemePrefs.setSystemStyle(context, matched)
+                                Toast.makeText(context, "已匹配为「${matched.label}」风格", Toast.LENGTH_SHORT).show()
+                            }
+                        )
+                    }
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        SystemUiStyle.entries.forEach { style ->
+                            PureSelectablePill(
+                                label = style.label,
+                                selected = systemStyle == style,
+                                onClick = { ThemePrefs.setSystemStyle(context, style) }
+                            )
+                        }
+                    }
+
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("页面切换动画", fontWeight = FontWeight.Medium, fontSize = 14.sp, color = colors.textPrimary)
+                        Text(motionPreset.desc, fontSize = 11.5.sp, color = colors.textSecondary)
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            MotionPreset.entries.forEach { preset ->
+                                PureSelectablePill(
+                                    label = preset.label,
+                                    selected = motionPreset == preset,
+                                    onClick = { ThemePrefs.setMotionPreset(context, preset) }
+                                )
+                            }
+                        }
+                    }
+
+                    SwitchRow(
+                        title = "预判式返回手势",
+                        subtitle = "侧滑返回时实时预览上一页并跟随手势缩放（Android 14+）",
+                        checked = predictiveBack,
+                        onCheckedChange = { ThemePrefs.setPredictiveBack(context, it) }
+                    )
                 }
             }
 
@@ -453,11 +526,16 @@ private fun CssThemeEditorDialog(
 ) {
     val context = LocalContext.current
     val clipboard = remember { context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager }
+    val colors = LocalPureColors.current
     var cssText by remember { mutableStateOf(ThemeCssCodec.toCss(ThemePrefs.currentStyleSheet())) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("类 CSS 主题样式表", fontWeight = FontWeight.SemiBold) },
+        containerColor = colors.card,
+        shape = RoundedCornerShape(24.dp),
+        titleContentColor = colors.textPrimary,
+        textContentColor = colors.textSecondary,
+        title = { Text("类 CSS 主题样式表", fontSize = 17.sp, fontWeight = FontWeight.Bold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("点击预设一键填充，或直接编辑 CSS 变量分享/导入：", fontSize = 11.5.sp)
@@ -474,6 +552,7 @@ private fun CssThemeEditorDialog(
                     value = cssText,
                     onValueChange = { cssText = it },
                     modifier = Modifier.fillMaxWidth().height(210.dp),
+                    shape = RoundedCornerShape(12.dp),
                     textStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 11.sp, lineHeight = 15.sp)
                 )
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -709,17 +788,24 @@ private fun AiImportDialog(
 ) {
     val context = LocalContext.current
     val clipboard = remember { context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager }
+    val colors = LocalPureColors.current
     var rawText by remember { mutableStateOf("") }
     var replaceExisting by remember { mutableStateOf(true) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("AI 截图转课表") },
+        containerColor = colors.card,
+        shape = RoundedCornerShape(24.dp),
+        titleContentColor = colors.textPrimary,
+        textContentColor = colors.textSecondary,
+        title = { Text("AI 截图转课表", fontSize = 17.sp, fontWeight = FontWeight.Bold) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
                     "1. 复制提示词，连同课表截图发给 DeepSeek / Gemini / 豆包 / ChatGPT。\n2. 复制 AI 返回的 JSON 粘贴到下方即可导入。",
-                    fontSize = 12.sp
+                    fontSize = 12.sp,
+                    color = colors.textSecondary,
+                    lineHeight = 17.sp
                 )
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(
@@ -728,7 +814,8 @@ private fun AiImportDialog(
                             Toast.makeText(context, "已复制提示词", Toast.LENGTH_SHORT).show()
                         },
                         modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(10.dp)
+                        shape = RoundedCornerShape(12.dp),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, colors.border)
                     ) {
                         Icon(GlintIcons.Copy, null, modifier = Modifier.size(15.dp))
                         Spacer(Modifier.width(4.dp))
@@ -741,7 +828,8 @@ private fun AiImportDialog(
                             else Toast.makeText(context, "剪贴板为空", Toast.LENGTH_SHORT).show()
                         },
                         modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(10.dp)
+                        shape = RoundedCornerShape(12.dp),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, colors.border)
                     ) {
                         Icon(GlintIcons.BoxArchive, null, modifier = Modifier.size(15.dp))
                         Spacer(Modifier.width(4.dp))
@@ -752,20 +840,34 @@ private fun AiImportDialog(
                     value = rawText,
                     onValueChange = { rawText = it },
                     modifier = Modifier.fillMaxWidth().height(140.dp),
-                    placeholder = { Text("粘贴 AI 返回的 JSON（支持直接含 ```json 代码块）", fontSize = 12.sp) }
+                    shape = RoundedCornerShape(12.dp),
+                    placeholder = { Text("粘贴 AI 返回的 JSON（支持直接含 ```json 代码块）", fontSize = 12.sp, color = colors.textMuted) }
                 )
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                    Text("清空现有课表并覆盖导入", modifier = Modifier.weight(1f), fontSize = 12.5.sp)
+                    Text("清空现有课表并覆盖导入", modifier = Modifier.weight(1f), fontSize = 12.5.sp, color = colors.textPrimary)
                     Switch(checked = replaceExisting, onCheckedChange = { replaceExisting = it })
                 }
             }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("取消", color = colors.textSecondary) }
+        },
         confirmButton = {
-            TextButton(
-                enabled = rawText.isNotBlank(),
-                onClick = { onConfirmImport(rawText, replaceExisting) }
-            ) { Text("解析并导入") }
+            val enabled = rawText.isNotBlank()
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(if (enabled) colors.accent else colors.cardSubtle)
+                    .clickable(enabled = enabled) { onConfirmImport(rawText, replaceExisting) }
+                    .padding(horizontal = 18.dp, vertical = 9.dp)
+            ) {
+                Text(
+                    "解析并导入",
+                    color = if (enabled) Color.White else colors.textMuted,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
         }
     )
 }

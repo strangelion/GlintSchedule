@@ -1,36 +1,27 @@
 package com.glintschedule.app.ui.settings
 
-import android.app.TimePickerDialog
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.AutoFixHigh
-import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.foundation.background
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import com.glintschedule.app.ui.theme.LocalPureColors
-import com.glintschedule.app.ui.theme.PureCard
-import com.glintschedule.app.ui.theme.PureHeaderBar
-import com.glintschedule.app.ui.theme.PureIconActionButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -39,11 +30,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.glintschedule.app.data.db.SectionTimeEntity
+import com.glintschedule.app.ui.theme.GlintIcons
+import com.glintschedule.app.ui.theme.GlintTimePickerDialog
+import com.glintschedule.app.ui.theme.LocalPureColors
+import com.glintschedule.app.ui.theme.PureCard
+import com.glintschedule.app.ui.theme.PureHeaderBar
+import com.glintschedule.app.ui.theme.PureIconActionButton
 import com.glintschedule.app.util.WeekMaskUtils
+
+private data class EditingSlotTarget(val index: Int, val isStart: Boolean)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -52,9 +51,9 @@ fun SectionTimeEditorScreen(
     onSave: (List<SectionTimeEntity>) -> Unit,
     onBack: () -> Unit
 ) {
-    val context = LocalContext.current
     val items = remember(initialTimes) { mutableStateListOf<SectionTimeEntity>().apply { addAll(initialTimes) } }
     var showGenerator by remember { mutableStateOf(false) }
+    var editingTarget by remember { mutableStateOf<EditingSlotTarget?>(null) }
 
     val colors = LocalPureColors.current
     Column(modifier = Modifier.fillMaxSize().background(colors.canvas)) {
@@ -63,61 +62,88 @@ fun SectionTimeEditorScreen(
             onBack = onBack,
             actions = {
                 PureIconActionButton(
-                    icon = Icons.Rounded.AutoFixHigh,
+                    icon = GlintIcons.Automation,
                     contentDescription = "快速生成",
                     onClick = { showGenerator = true }
                 )
                 TextButton(onClick = { onSave(items.toList()); onBack() }) {
-                    Icon(Icons.Rounded.Check, null)
+                    Icon(GlintIcons.Check, null, tint = colors.accent, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text("保存", fontWeight = FontWeight.Bold)
+                    Text("保存", fontWeight = FontWeight.Bold, color = colors.accent)
                 }
             }
         )
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(14.dp),
+            contentPadding = PaddingValues(14.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             itemsIndexed(items) { idx, slot ->
                 PureCard(cornerRadius = 14.dp) {
                     Row(
-                        modifier = Modifier.fillMaxWidth().padding(14.dp),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text("第 ${slot.sectionNumber} 节", fontWeight = FontWeight.Bold)
+                        Text("第 ${slot.sectionNumber} 节", fontWeight = FontWeight.SemiBold, fontSize = 14.5.sp, color = colors.textPrimary)
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(onClick = {
-                                TimePickerDialog(
-                                    context,
-                                    { _, h, m ->
-                                        val newStart = h * 60 + m
-                                        val duration = (slot.endMinuteOfDay - slot.startMinuteOfDay).coerceAtLeast(30)
-                                        items[idx] = slot.copy(startMinuteOfDay = newStart, endMinuteOfDay = (newStart + duration).coerceAtMost(23 * 60 + 59))
-                                    },
-                                    slot.startMinuteOfDay / 60,
-                                    slot.startMinuteOfDay % 60,
-                                    true
-                                ).show()
-                            }) { Text(WeekMaskUtils.formatMinuteOfDay(slot.startMinuteOfDay)) }
-                            Text("—")
-                            OutlinedButton(onClick = {
-                                TimePickerDialog(
-                                    context,
-                                    { _, h, m ->
-                                        val newEnd = (h * 60 + m).coerceAtLeast(slot.startMinuteOfDay + 10)
-                                        items[idx] = slot.copy(endMinuteOfDay = newEnd)
-                                    },
-                                    slot.endMinuteOfDay / 60,
-                                    slot.endMinuteOfDay % 60,
-                                    true
-                                ).show()
-                            }) { Text(WeekMaskUtils.formatMinuteOfDay(slot.endMinuteOfDay)) }
+                            OutlinedButton(
+                                onClick = { editingTarget = EditingSlotTarget(idx, isStart = true) },
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, colors.border),
+                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp)
+                            ) {
+                                Text(
+                                    WeekMaskUtils.formatMinuteOfDay(slot.startMinuteOfDay),
+                                    color = colors.accent,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                            Text("—", color = colors.textMuted)
+                            OutlinedButton(
+                                onClick = { editingTarget = EditingSlotTarget(idx, isStart = false) },
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, colors.border),
+                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp)
+                            ) {
+                                Text(
+                                    WeekMaskUtils.formatMinuteOfDay(slot.endMinuteOfDay),
+                                    color = colors.accent,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
                         }
                     }
                 }
             }
+        }
+    }
+
+    editingTarget?.let { target ->
+        val slot = items.getOrNull(target.index)
+        if (slot != null) {
+            val initMin = if (target.isStart) slot.startMinuteOfDay else slot.endMinuteOfDay
+            GlintTimePickerDialog(
+                initialHour = initMin / 60,
+                initialMinute = initMin % 60,
+                title = "第 ${slot.sectionNumber} 节 · ${if (target.isStart) "开始时间" else "结束时间"}",
+                subtitle = if (target.isStart) "将自动保持该节课时长度" else "不能早于开始时间 10 分钟",
+                onDismiss = { editingTarget = null },
+                onConfirm = { h, m ->
+                    val picked = h * 60 + m
+                    if (target.isStart) {
+                        val duration = (slot.endMinuteOfDay - slot.startMinuteOfDay).coerceAtLeast(30)
+                        items[target.index] = slot.copy(
+                            startMinuteOfDay = picked,
+                            endMinuteOfDay = (picked + duration).coerceAtMost(23 * 60 + 59)
+                        )
+                    } else {
+                        val newEnd = picked.coerceAtLeast(slot.startMinuteOfDay + 10)
+                        items[target.index] = slot.copy(endMinuteOfDay = newEnd)
+                    }
+                    editingTarget = null
+                }
+            )
         }
     }
 
@@ -130,30 +156,40 @@ fun SectionTimeEditorScreen(
 
         AlertDialog(
             onDismissRequest = { showGenerator = false },
-            title = { Text("一键生成 12 节作息时间") },
+            containerColor = colors.card,
+            shape = RoundedCornerShape(24.dp),
+            titleContentColor = colors.textPrimary,
+            textContentColor = colors.textSecondary,
+            title = { Text("一键生成 12 节作息时间", fontSize = 17.sp, fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = {
-                            afternoonStart = "14:00"; eveningStart = "19:00"
-                        }, modifier = Modifier.weight(1f)) { Text("冬季作息") }
-                        OutlinedButton(onClick = {
-                            afternoonStart = "14:30"; eveningStart = "19:30"
-                        }, modifier = Modifier.weight(1f)) { Text("夏季作息") }
+                        OutlinedButton(
+                            onClick = { afternoonStart = "14:00"; eveningStart = "19:00" },
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, colors.border)
+                        ) { Text("冬季作息") }
+                        OutlinedButton(
+                            onClick = { afternoonStart = "14:30"; eveningStart = "19:30" },
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, colors.border)
+                        ) { Text("夏季作息") }
                     }
-                    OutlinedTextField(durationStr, { durationStr = it }, label = { Text("每节课时长（分钟）") }, singleLine = true)
-                    OutlinedTextField(breakStr, { breakStr = it }, label = { Text("课间休息（分钟）") }, singleLine = true)
-                    OutlinedTextField(morningStart, { morningStart = it }, label = { Text("上午第1节开始（HH:mm）") }, singleLine = true)
-                    OutlinedTextField(afternoonStart, { afternoonStart = it }, label = { Text("下午第5节开始（HH:mm）") }, singleLine = true)
-                    OutlinedTextField(eveningStart, { eveningStart = it }, label = { Text("晚上第9节开始（HH:mm）") }, singleLine = true)
+                    OutlinedTextField(durationStr, { durationStr = it }, label = { Text("每节课时长（分钟）") }, singleLine = true, shape = RoundedCornerShape(12.dp))
+                    OutlinedTextField(breakStr, { breakStr = it }, label = { Text("课间休息（分钟）") }, singleLine = true, shape = RoundedCornerShape(12.dp))
+                    OutlinedTextField(morningStart, { morningStart = it }, label = { Text("上午第1节开始（HH:mm）") }, singleLine = true, shape = RoundedCornerShape(12.dp))
+                    OutlinedTextField(afternoonStart, { afternoonStart = it }, label = { Text("下午第5节开始（HH:mm）") }, singleLine = true, shape = RoundedCornerShape(12.dp))
+                    OutlinedTextField(eveningStart, { eveningStart = it }, label = { Text("晚上第9节开始（HH:mm）") }, singleLine = true, shape = RoundedCornerShape(12.dp))
                     Text(
                         "自动按 4+4+4 节生成，生成后仍可单独微调任意一节。",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        fontSize = 11.5.sp,
+                        color = colors.textMuted
                     )
                 }
             },
-            dismissButton = { TextButton(onClick = { showGenerator = false }) { Text("取消") } },
+            dismissButton = { TextButton(onClick = { showGenerator = false }) { Text("取消", color = colors.textSecondary) } },
             confirmButton = {
                 TextButton(onClick = {
                     val dur = durationStr.toIntOrNull()?.coerceIn(25, 120) ?: 45
@@ -175,7 +211,7 @@ fun SectionTimeEditorScreen(
                     items.clear()
                     items.addAll(generated)
                     showGenerator = false
-                }) { Text("生成") }
+                }) { Text("生成", fontWeight = FontWeight.SemiBold) }
             }
         )
     }

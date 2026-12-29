@@ -13,8 +13,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import com.glintschedule.app.data.prefs.AppThemeMode
+import com.glintschedule.app.data.prefs.SystemUiStyle
 import com.glintschedule.app.data.prefs.ThemePrefs
 
 /**
@@ -36,7 +39,8 @@ data class PureColors(
     val danger: Color,
     val dangerSoft: Color,
     val success: Color,
-    val warning: Color
+    val warning: Color,
+    val cardRadius: Dp = 18.dp
 )
 
 private val PorcelainLight = PureColors(
@@ -73,6 +77,117 @@ private val ObsidianDark = PureColors(
     warning = Color(0xFFF0A64D)
 )
 
+private val HyperOsLight = PorcelainLight.copy(
+    canvas = Color(0xFFF7F7F7),
+    card = Color(0xFFFFFFFF),
+    cardSubtle = Color(0xFFF2F4F7),
+    border = Color(0xFFE8ECF0),
+    accent = Color(0xFF3482FF),
+    accentSoft = Color(0xFFEBF3FF),
+    cardRadius = 22.dp
+)
+
+private val HyperOsDark = ObsidianDark.copy(
+    canvas = Color(0xFF000000),
+    card = Color(0xFF18181A),
+    cardSubtle = Color(0xFF222226),
+    border = Color(0xFF2C2C32),
+    accent = Color(0xFF4B91FF),
+    accentSoft = Color(0xFF1A2842),
+    cardRadius = 22.dp
+)
+
+private val ColorOsLight = PorcelainLight.copy(
+    canvas = Color(0xFFF5F7FA),
+    card = Color(0xFFFFFFFF),
+    cardSubtle = Color(0xFFEEF3F8),
+    border = Color(0xFFE2E9F0),
+    accent = Color(0xFF0A7CFF),
+    accentSoft = Color(0xFFE8F3FF),
+    success = Color(0xFF00B578),
+    cardRadius = 20.dp
+)
+
+private val ColorOsDark = ObsidianDark.copy(
+    canvas = Color(0xFF0A0D12),
+    card = Color(0xFF151A22),
+    cardSubtle = Color(0xFF1D2430),
+    border = Color(0xFF263040),
+    accent = Color(0xFF3B9BFF),
+    accentSoft = Color(0xFF17273E),
+    success = Color(0xFF1ED094),
+    cardRadius = 20.dp
+)
+
+private val OriginOsLight = PorcelainLight.copy(
+    canvas = Color(0xFFF5F6FA),
+    card = Color(0xFFFFFFFF),
+    cardSubtle = Color(0xFFEFF1F7),
+    border = Color(0xFFE4E7F0),
+    accent = Color(0xFF415FFF),
+    accentSoft = Color(0xFFECEFFF),
+    cardRadius = 18.dp
+)
+
+private val OriginOsDark = ObsidianDark.copy(
+    canvas = Color(0xFF0B0D14),
+    card = Color(0xFF151824),
+    cardSubtle = Color(0xFF1D2130),
+    border = Color(0xFF292E42),
+    accent = Color(0xFF647DFF),
+    accentSoft = Color(0xFF1B2140),
+    cardRadius = 18.dp
+)
+
+private val OneUiLight = PorcelainLight.copy(
+    canvas = Color(0xFFF6F6F8),
+    card = Color(0xFFFFFFFF),
+    cardSubtle = Color(0xFFEFEFF3),
+    border = Color(0xFFE5E5EA),
+    accent = Color(0xFF0381FE),
+    accentSoft = Color(0xFFE8F3FF),
+    cardRadius = 26.dp
+)
+
+private val OneUiDark = ObsidianDark.copy(
+    canvas = Color(0xFF000000),
+    card = Color(0xFF171719),
+    cardSubtle = Color(0xFF212124),
+    border = Color(0xFF2D2D32),
+    accent = Color(0xFF3E9BFF),
+    accentSoft = Color(0xFF16273B),
+    cardRadius = 26.dp
+)
+
+private val IosLight = PorcelainLight.copy(
+    canvas = Color(0xFFF2F2F7),
+    card = Color(0xFFFFFFFF),
+    cardSubtle = Color(0xFFEFEFF4),
+    border = Color(0xFFE5E5EA),
+    accent = Color(0xFF007AFF),
+    accentSoft = Color(0xFFE5F1FF),
+    cardRadius = 16.dp
+)
+
+private val IosDark = ObsidianDark.copy(
+    canvas = Color(0xFF000000),
+    card = Color(0xFF1C1C1E),
+    cardSubtle = Color(0xFF2C2C2E),
+    border = Color(0xFF38383A),
+    accent = Color(0xFF0A84FF),
+    accentSoft = Color(0xFF152942),
+    cardRadius = 16.dp
+)
+
+private fun paletteFor(style: SystemUiStyle, useDark: Boolean): PureColors = when (style) {
+    SystemUiStyle.GLINT -> if (useDark) ObsidianDark else PorcelainLight
+    SystemUiStyle.HYPEROS -> if (useDark) HyperOsDark else HyperOsLight
+    SystemUiStyle.COLOROS -> if (useDark) ColorOsDark else ColorOsLight
+    SystemUiStyle.ORIGINOS -> if (useDark) OriginOsDark else OriginOsLight
+    SystemUiStyle.ONEUI -> if (useDark) OneUiDark else OneUiLight
+    SystemUiStyle.IOS -> if (useDark) IosDark else IosLight
+}
+
 val LocalPureColors = staticCompositionLocalOf { PorcelainLight }
 
 private fun PureColors.toMaterialColorScheme() = if (isDark) {
@@ -92,7 +207,12 @@ private fun PureColors.toMaterialColorScheme() = if (isDark) {
         onSurface = textPrimary,
         surfaceVariant = cardSubtle,
         onSurfaceVariant = textSecondary,
-        outline = border,
+        surfaceContainerLowest = canvas,
+        surfaceContainerLow = card,
+        surfaceContainer = card,
+        surfaceContainerHigh = Color(0xFF1A212E),
+        surfaceContainerHighest = cardSubtle,
+        outline = Color(0xFF334155),
         outlineVariant = border,
         error = danger,
         errorContainer = dangerSoft,
@@ -115,7 +235,12 @@ private fun PureColors.toMaterialColorScheme() = if (isDark) {
         onSurface = textPrimary,
         surfaceVariant = cardSubtle,
         onSurfaceVariant = textSecondary,
-        outline = border,
+        surfaceContainerLowest = Color(0xFFFFFFFF),
+        surfaceContainerLow = Color(0xFFFAFBFD),
+        surfaceContainer = card,
+        surfaceContainerHigh = card,
+        surfaceContainerHighest = Color(0xFFF1F5F9),
+        outline = Color(0xFFCBD5E1),
         outlineVariant = border,
         error = danger,
         errorContainer = dangerSoft,
@@ -145,9 +270,10 @@ fun GlintScheduleTheme(
         AppThemeMode.LIGHT -> false
         AppThemeMode.DARK -> true
     }
+    val systemStyle by ThemePrefs.systemStyle.collectAsState()
     val accentOverrideHex by ThemePrefs.accentColorHex.collectAsState()
     val canvasOverrideHex by ThemePrefs.customCanvasHex.collectAsState()
-    val baseColors = if (useDark) ObsidianDark else PorcelainLight
+    val baseColors = paletteFor(systemStyle, useDark)
     val customAccent = accentOverrideHex?.let { hex ->
         runCatching { Color(android.graphics.Color.parseColor(hex)) }.getOrNull()
     }

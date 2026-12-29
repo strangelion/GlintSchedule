@@ -13,20 +13,22 @@ import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Warning
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -38,6 +40,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -48,6 +51,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.glintschedule.app.engine.DynamicIslandAdapter
 import com.glintschedule.app.model.CampusAppPresets
+import com.glintschedule.app.ui.theme.GlintIcons
 import com.glintschedule.app.ui.theme.LocalPureColors
 import com.glintschedule.app.ui.theme.PureCard
 import com.glintschedule.app.ui.theme.PureHeaderBar
@@ -167,12 +171,22 @@ fun PermissionDoctorScreen(onBack: () -> Unit) {
                     val breventInstalled = remember(refreshTick) { runCatching { pm.getPackageInfo(CampusAppPresets.PKG_BREVENT, 0); true }.getOrDefault(false) }
                     val shizukuInstalled = remember(refreshTick) { runCatching { pm.getPackageInfo(CampusAppPresets.PKG_SHIZUKU, 0); true }.getOrDefault(false) }
                     Text("冻结与高级联动工具检测", fontWeight = FontWeight.Bold, color = colors.textPrimary)
-                    Text(
-                        "• 雹（Hail）：${if (hailInstalled) "已安装 ✅（可配置课前解冻/课后冻结）" else "未检测到"}\n" +
-                            "• 黑阈（Brevent）：${if (breventInstalled) "已安装 ✅（请将「琉课」加入黑阈白名单避免被强停）" else "未检测到"}\n" +
-                            "• Shizuku：${if (shizukuInstalled) "已安装 ✅（可为雹提供免 Root 冻结授权）" else "未检测到"}",
-                        fontSize = 12.sp,
-                        color = colors.textSecondary
+                    ToolStatusRow(
+                        name = "雹（Hail）",
+                        installed = hailInstalled,
+                        hint = if (hailInstalled) "可配置课前解冻 / 课后冻结" else "未检测到"
+                    )
+                    HorizontalDivider(thickness = 0.6.dp, color = colors.border)
+                    ToolStatusRow(
+                        name = "黑阈（Brevent）",
+                        installed = breventInstalled,
+                        hint = if (breventInstalled) "请将「琉课」加入黑阈白名单避免被强停" else "未检测到"
+                    )
+                    HorizontalDivider(thickness = 0.6.dp, color = colors.border)
+                    ToolStatusRow(
+                        name = "Shizuku",
+                        installed = shizukuInstalled,
+                        hint = if (shizukuInstalled) "可为雹提供免 Root 冻结授权" else "未检测到"
                     )
                 }
             }
@@ -208,11 +222,20 @@ private fun PermissionRow(
             modifier = Modifier.fillMaxWidth().padding(14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(
-                imageVector = if (granted) Icons.Rounded.CheckCircle else Icons.Rounded.Warning,
-                contentDescription = null,
-                tint = if (granted) colors.success else colors.warning
-            )
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(if (granted) colors.success.copy(alpha = 0.12f) else colors.warning.copy(alpha = 0.14f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = if (granted) GlintIcons.CheckCircle else GlintIcons.WarningTriangle,
+                    contentDescription = null,
+                    tint = if (granted) colors.success else colors.warning,
+                    modifier = Modifier.size(19.dp)
+                )
+            }
             Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(title, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = colors.textPrimary)
@@ -222,6 +245,54 @@ private fun PermissionRow(
             OutlinedButton(onClick = onAction, shape = RoundedCornerShape(10.dp)) {
                 Text(if (granted) "已开启" else "去开启", fontSize = 12.sp)
             }
+        }
+    }
+}
+
+@Composable
+private fun ToolStatusRow(
+    name: String,
+    installed: Boolean,
+    hint: String
+) {
+    val colors = LocalPureColors.current
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (installed) {
+            Icon(
+                imageVector = GlintIcons.CheckCircle,
+                contentDescription = null,
+                tint = colors.success,
+                modifier = Modifier.size(17.dp)
+            )
+        } else {
+            Box(
+                modifier = Modifier
+                    .size(14.dp)
+                    .padding(1.5.dp)
+                    .clip(CircleShape)
+                    .border(1.3.dp, colors.textMuted, CircleShape)
+            )
+        }
+        Spacer(Modifier.width(9.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(name, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = colors.textPrimary)
+            Text(hint, fontSize = 11.sp, color = colors.textSecondary)
+        }
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(6.dp))
+                .background(if (installed) colors.success.copy(alpha = 0.12f) else colors.cardSubtle)
+                .padding(horizontal = 7.dp, vertical = 2.dp)
+        ) {
+            Text(
+                text = if (installed) "已安装" else "未安装",
+                fontSize = 10.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = if (installed) colors.success else colors.textMuted
+            )
         }
     }
 }

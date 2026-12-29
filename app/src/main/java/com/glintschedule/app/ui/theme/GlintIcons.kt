@@ -445,6 +445,39 @@ object GlintIcons {
         }
     }
 
+    /** Clean thin-line circle with crisp inner check mark (replaces filled MD CheckCircle & ✅). */
+    val CheckCircle: ImageVector by lazy {
+        lineIcon("CheckCircle") {
+            strokePath {
+                moveTo(20.4f, 12f)
+                arcTo(8.4f, 8.4f, 0f, isMoreThanHalf = true, isPositiveArc = true, 3.6f, 12f)
+                arcTo(8.4f, 8.4f, 0f, isMoreThanHalf = true, isPositiveArc = true, 20.4f, 12f)
+                moveTo(8.2f, 12.3f)
+                lineTo(10.8f, 14.9f)
+                lineTo(15.9f, 9.4f)
+            }
+        }
+    }
+
+    /** Minimalist rounded warning triangle outline. */
+    val WarningTriangle: ImageVector by lazy {
+        lineIcon("WarningTriangle") {
+            strokePath {
+                moveTo(10.7f, 4.7f)
+                lineTo(3.6f, 17.5f)
+                quadTo(2.9f, 19.2f, 4.8f, 19.2f)
+                lineTo(19.2f, 19.2f)
+                quadTo(21.1f, 19.2f, 20.4f, 17.5f)
+                lineTo(13.3f, 4.7f)
+                quadTo(12f, 2.7f, 10.7f, 4.7f)
+                close()
+                moveTo(12f, 9.4f)
+                lineTo(12f, 13.6f)
+            }
+            dot(12f, 16.4f, 0.9f)
+        }
+    }
+
     val CheckBoxEmpty: ImageVector by lazy {
         lineIcon("CheckBoxEmpty") {
             strokePath {

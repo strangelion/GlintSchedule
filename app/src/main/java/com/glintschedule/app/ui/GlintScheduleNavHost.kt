@@ -4,12 +4,22 @@ import android.app.Activity
 import android.content.Intent
 import android.os.Build
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -54,6 +64,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.glintschedule.app.data.prefs.MotionPreset
 import com.glintschedule.app.data.prefs.ThemePrefs
 import com.glintschedule.app.ui.automation.AutomationScreen
 import com.glintschedule.app.ui.editor.BatchEditScreen
@@ -179,8 +190,15 @@ fun GlintScheduleNavHost(viewModel: MainViewModel) {
 
     val liquidGlass by ThemePrefs.liquidGlass.collectAsStateWithLifecycle()
     val autoHideDock by ThemePrefs.autoHideDock.collectAsStateWithLifecycle()
+    val motionPreset by ThemePrefs.motionPreset.collectAsStateWithLifecycle()
+    val predictiveBack by ThemePrefs.predictiveBack.collectAsStateWithLifecycle()
     var dockVisible by remember { mutableStateOf(true) }
     var scrollAccum by remember { mutableFloatStateOf(0f) }
+
+    // When predictive back toggle is off on nested routes, handle back directly without predictive preview
+    BackHandler(enabled = !predictiveBack && currentRoute != null && !showBottomBar) {
+        navController.popBackStack()
+    }
 
     LaunchedEffect(currentRoute, autoHideDock) {
         dockVisible = true
@@ -245,7 +263,14 @@ fun GlintScheduleNavHost(viewModel: MainViewModel) {
                     )
             ) {
                 PureGlassBackdrop(enabled = liquidGlass)
-                NavHost(navController = navController, startDestination = "schedule") {
+                NavHost(
+                    navController = navController,
+                    startDestination = "schedule",
+                    enterTransition = { navEnterTransition(motionPreset) },
+                    exitTransition = { navExitTransition(motionPreset) },
+                    popEnterTransition = { navPopEnterTransition(motionPreset) },
+                    popExitTransition = { navPopExitTransition(motionPreset) }
+                ) {
                     composable("schedule") {
                         ScheduleScreen(
                             state = state,
@@ -395,10 +420,20 @@ fun GlintScheduleNavHost(viewModel: MainViewModel) {
             }
 
             if (showBottomBar) {
+                val dockEnter = when (motionPreset) {
+                    MotionPreset.REDUCED -> EnterTransition.None
+                    MotionPreset.SNAPPY -> slideInVertically(tween(140)) { it } + fadeIn(tween(140))
+                    else -> slideInVertically(spring(dampingRatio = 0.82f, stiffness = 380f)) { it } + fadeIn(tween(220))
+                }
+                val dockExit = when (motionPreset) {
+                    MotionPreset.REDUCED -> ExitTransition.None
+                    MotionPreset.SNAPPY -> slideOutVertically(tween(120)) { it } + fadeOut(tween(120))
+                    else -> slideOutVertically(tween(220, easing = FastOutSlowInEasing)) { it } + fadeOut(tween(180))
+                }
                 AnimatedVisibility(
                     visible = effectiveDockVisible,
-                    enter = slideInVertically { it } + fadeIn(),
-                    exit = slideOutVertically { it } + fadeOut(),
+                    enter = dockEnter,
+                    exit = dockExit,
                     modifier = Modifier.align(Alignment.BottomCenter)
                 ) {
                     PureBottomDock(
@@ -470,4 +505,56 @@ fun GlintScheduleNavHost(viewModel: MainViewModel) {
             }
         )
     }
+}
+
+private fun navEnterTransition(preset: MotionPreset): EnterTransition = when (preset) {
+    MotionPreset.SPRING_FLUID -> slideInHorizontally(spring(dampingRatio = 0.85f, stiffness = 360f)) { it / 3 } +
+        scaleIn(spring(dampingRatio = 0.86f, stiffness = 360f), initialScale = 0.96f) +
+        fadeIn(tween(220))
+    MotionPreset.COLOROS_AQUA -> slideInHorizontally(tween(340, easing = FastOutSlowInEasing)) { it / 4 } +
+        scaleIn(tween(340, easing = FastOutSlowInEasing), initialScale = 0.95f) +
+        fadeIn(tween(300, easing = FastOutSlowInEasing))
+    MotionPreset.SCALE_FADE -> scaleIn(tween(260, easing = FastOutSlowInEasing), initialScale = 0.92f) + fadeIn(tween(240))
+    MotionPreset.SHARED_AXIS -> slideInHorizontally(tween(280, easing = FastOutSlowInEasing)) { it / 2 } + fadeIn(tween(240))
+    MotionPreset.SNAPPY -> slideInHorizontally(tween(150, easing = FastOutSlowInEasing)) { it / 6 } + fadeIn(tween(150))
+    MotionPreset.REDUCED -> EnterTransition.None
+}
+
+private fun navExitTransition(preset: MotionPreset): ExitTransition = when (preset) {
+    MotionPreset.SPRING_FLUID -> slideOutHorizontally(tween(260, easing = FastOutSlowInEasing)) { -it / 5 } +
+        scaleOut(tween(260), targetScale = 0.96f) +
+        fadeOut(tween(200))
+    MotionPreset.COLOROS_AQUA -> slideOutHorizontally(tween(300, easing = FastOutSlowInEasing)) { -it / 6 } +
+        scaleOut(tween(300, easing = FastOutSlowInEasing), targetScale = 0.96f) +
+        fadeOut(tween(240))
+    MotionPreset.SCALE_FADE -> scaleOut(tween(220, easing = FastOutSlowInEasing), targetScale = 1.04f) + fadeOut(tween(200))
+    MotionPreset.SHARED_AXIS -> slideOutHorizontally(tween(260, easing = FastOutSlowInEasing)) { -it / 4 } + fadeOut(tween(200))
+    MotionPreset.SNAPPY -> slideOutHorizontally(tween(130, easing = FastOutSlowInEasing)) { -it / 8 } + fadeOut(tween(130))
+    MotionPreset.REDUCED -> ExitTransition.None
+}
+
+private fun navPopEnterTransition(preset: MotionPreset): EnterTransition = when (preset) {
+    MotionPreset.SPRING_FLUID -> slideInHorizontally(spring(dampingRatio = 0.86f, stiffness = 360f)) { -it / 5 } +
+        scaleIn(spring(dampingRatio = 0.88f, stiffness = 360f), initialScale = 0.95f) +
+        fadeIn(tween(200))
+    MotionPreset.COLOROS_AQUA -> slideInHorizontally(tween(320, easing = FastOutSlowInEasing)) { -it / 6 } +
+        scaleIn(tween(320, easing = FastOutSlowInEasing), initialScale = 0.96f) +
+        fadeIn(tween(260))
+    MotionPreset.SCALE_FADE -> scaleIn(tween(240, easing = FastOutSlowInEasing), initialScale = 1.04f) + fadeIn(tween(220))
+    MotionPreset.SHARED_AXIS -> slideInHorizontally(tween(260, easing = FastOutSlowInEasing)) { -it / 3 } + fadeIn(tween(220))
+    MotionPreset.SNAPPY -> slideInHorizontally(tween(140, easing = FastOutSlowInEasing)) { -it / 8 } + fadeIn(tween(140))
+    MotionPreset.REDUCED -> EnterTransition.None
+}
+
+private fun navPopExitTransition(preset: MotionPreset): ExitTransition = when (preset) {
+    MotionPreset.SPRING_FLUID -> slideOutHorizontally(spring(dampingRatio = 0.86f, stiffness = 360f)) { it / 3 } +
+        scaleOut(tween(220), targetScale = 0.94f) +
+        fadeOut(tween(200))
+    MotionPreset.COLOROS_AQUA -> slideOutHorizontally(tween(320, easing = FastOutSlowInEasing)) { it / 4 } +
+        scaleOut(tween(320, easing = FastOutSlowInEasing), targetScale = 0.95f) +
+        fadeOut(tween(240))
+    MotionPreset.SCALE_FADE -> scaleOut(tween(220, easing = FastOutSlowInEasing), targetScale = 0.92f) + fadeOut(tween(200))
+    MotionPreset.SHARED_AXIS -> slideOutHorizontally(tween(260, easing = FastOutSlowInEasing)) { it / 2 } + fadeOut(tween(200))
+    MotionPreset.SNAPPY -> slideOutHorizontally(tween(130, easing = FastOutSlowInEasing)) { it / 6 } + fadeOut(tween(120))
+    MotionPreset.REDUCED -> ExitTransition.None
 }

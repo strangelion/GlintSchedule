@@ -20,11 +20,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -36,6 +31,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import com.glintschedule.app.ui.theme.GlintIcons
 import com.glintschedule.app.ui.theme.LocalPureColors
 import com.glintschedule.app.ui.theme.PureCard
 import com.glintschedule.app.ui.theme.PureHeaderBar
@@ -205,7 +201,7 @@ fun CourseEditorScreen(
                         onSave(entity, sessionEntities)
                     }
                 ) {
-                    Icon(Icons.Rounded.Check, null, modifier = Modifier.size(18.dp))
+                    Icon(GlintIcons.Check, null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(4.dp))
                     Text("保存", fontWeight = FontWeight.Bold)
                 }
@@ -341,7 +337,7 @@ fun CourseEditorScreen(
                             Text("上课时间段 ${idx + 1}", fontWeight = FontWeight.SemiBold)
                             if (sessions.size > 1) {
                                 IconButton(onClick = { sessions.removeAt(idx) }) {
-                                    Icon(Icons.Rounded.Delete, contentDescription = "移除时间段")
+                                    Icon(GlintIcons.Trash, contentDescription = "移除时间段")
                                 }
                             }
                         }
@@ -458,7 +454,7 @@ fun CourseEditorScreen(
                 },
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Icon(Icons.Rounded.Add, null, modifier = Modifier.size(18.dp))
+                Icon(GlintIcons.Plus, null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
                 Text("添加另一个上课时间段")
             }

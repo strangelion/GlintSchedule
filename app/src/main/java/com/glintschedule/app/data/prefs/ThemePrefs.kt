@@ -32,12 +32,33 @@ enum class WallpaperType {
     VIDEO
 }
 
+enum class SystemUiStyle(val label: String, val tag: String) {
+    GLINT("琉课默认", "极简瓷白"),
+    HYPEROS("小米 HyperOS", "圆润通透"),
+    COLOROS("OPPO ColorOS", "水生灵动"),
+    ORIGINOS("vivo OriginOS", "原子几何"),
+    ONEUI("三星 OneUI", "大圆角极简"),
+    IOS("Apple iOS", "分组毛玻璃")
+}
+
+enum class MotionPreset(val label: String, val desc: String) {
+    SPRING_FLUID("灵动弹簧", "物理阻尼推入与微缩放"),
+    COLOROS_AQUA("水生柔和", "丝滑缓动平推与淡入"),
+    SCALE_FADE("缩放景深", "聚焦缩放转场"),
+    SHARED_AXIS("横向平移", "干净的左右滑动切换"),
+    SNAPPY("极速利落", "短时长快速响应"),
+    REDUCED("简约无动效", "关闭过渡动画更省电")
+}
+
 object ThemePrefs {
     private const val PREFS_NAME = "ui_theme_prefs"
     private const val KEY_MODE = "theme_mode"
     private const val KEY_LIQUID_GLASS = "liquid_glass"
     private const val KEY_ISLAND_MODE = "island_mode"
     private const val KEY_AUTO_HIDE_DOCK = "auto_hide_dock"
+    private const val KEY_SYSTEM_STYLE = "system_ui_style"
+    private const val KEY_MOTION_PRESET = "motion_preset"
+    private const val KEY_PREDICTIVE_BACK = "predictive_back"
     private const val KEY_ROW_HEIGHT_DP = "row_height_dp"
     private const val KEY_CARD_CORNER_DP = "card_corner_radius_dp"
     private const val KEY_SHOW_NON_CURRENT_WEEK = "show_non_current_week"
@@ -75,6 +96,15 @@ object ThemePrefs {
 
     private val _autoHideDock = MutableStateFlow(true)
     val autoHideDock: StateFlow<Boolean> = _autoHideDock.asStateFlow()
+
+    private val _systemStyle = MutableStateFlow(SystemUiStyle.GLINT)
+    val systemStyle: StateFlow<SystemUiStyle> = _systemStyle.asStateFlow()
+
+    private val _motionPreset = MutableStateFlow(MotionPreset.SPRING_FLUID)
+    val motionPreset: StateFlow<MotionPreset> = _motionPreset.asStateFlow()
+
+    private val _predictiveBack = MutableStateFlow(true)
+    val predictiveBack: StateFlow<Boolean> = _predictiveBack.asStateFlow()
 
     private val _rowHeightDp = MutableStateFlow(64)
     val rowHeightDp: StateFlow<Int> = _rowHeightDp.asStateFlow()
@@ -146,6 +176,13 @@ object ThemePrefs {
         _islandMode.value = runCatching { IslandMode.valueOf(rawIsland ?: IslandMode.AUTO.name) }
             .getOrDefault(IslandMode.AUTO)
         _autoHideDock.value = prefs.getBoolean(KEY_AUTO_HIDE_DOCK, true)
+        val rawStyle = prefs.getString(KEY_SYSTEM_STYLE, SystemUiStyle.GLINT.name)
+        _systemStyle.value = runCatching { SystemUiStyle.valueOf(rawStyle ?: SystemUiStyle.GLINT.name) }
+            .getOrDefault(SystemUiStyle.GLINT)
+        val rawMotion = prefs.getString(KEY_MOTION_PRESET, MotionPreset.SPRING_FLUID.name)
+        _motionPreset.value = runCatching { MotionPreset.valueOf(rawMotion ?: MotionPreset.SPRING_FLUID.name) }
+            .getOrDefault(MotionPreset.SPRING_FLUID)
+        _predictiveBack.value = prefs.getBoolean(KEY_PREDICTIVE_BACK, true)
         _rowHeightDp.value = prefs.getInt(KEY_ROW_HEIGHT_DP, 64).coerceIn(48, 88)
         _cardCornerRadiusDp.value = prefs.getInt(KEY_CARD_CORNER_DP, 11).coerceIn(6, 18)
         _showNonCurrentWeek.value = prefs.getBoolean(KEY_SHOW_NON_CURRENT_WEEK, false)
@@ -201,6 +238,21 @@ object ThemePrefs {
     fun setAutoHideDock(context: Context, enabled: Boolean) {
         _autoHideDock.value = enabled
         prefs(context).edit().putBoolean(KEY_AUTO_HIDE_DOCK, enabled).apply()
+    }
+
+    fun setSystemStyle(context: Context, style: SystemUiStyle) {
+        _systemStyle.value = style
+        prefs(context).edit().putString(KEY_SYSTEM_STYLE, style.name).apply()
+    }
+
+    fun setMotionPreset(context: Context, preset: MotionPreset) {
+        _motionPreset.value = preset
+        prefs(context).edit().putString(KEY_MOTION_PRESET, preset.name).apply()
+    }
+
+    fun setPredictiveBack(context: Context, enabled: Boolean) {
+        _predictiveBack.value = enabled
+        prefs(context).edit().putBoolean(KEY_PREDICTIVE_BACK, enabled).apply()
     }
 
     fun setRowHeightDp(context: Context, heightDp: Int) {
