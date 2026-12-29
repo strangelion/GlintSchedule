@@ -14,17 +14,28 @@ enum class CourseCardStyle(val key: String, val label: String) {
     }
 }
 
+enum class OverlapDisplayMode(val key: String, val label: String) {
+    STACKED("stacked", "层叠卡片"),
+    SIDE_BY_SIDE("side-by-side", "并排分栏");
+
+    companion object {
+        fun fromKey(key: String): OverlapDisplayMode? =
+            entries.firstOrNull { it.key.equals(key.trim(), ignoreCase = true) }
+    }
+}
+
 data class ThemeStyleSheet(
     val accentHex: String? = null,
     val canvasHex: String? = null,
     val cardStyle: CourseCardStyle = CourseCardStyle.GLASS,
+    val overlapMode: OverlapDisplayMode = OverlapDisplayMode.STACKED,
     val cardRadiusDp: Int = 11,
     val cardOpacity: Float = 0.86f,
     val cardGapDp: Int = 2,
     val rowHeightDp: Int = 64,
     val fontScale: Float = 1.0f,
     val showGridLines: Boolean = true,
-    val showCardStripe: Boolean = true,
+    val showCardStripe: Boolean = false,
     val showTeacher: Boolean = false,
     val showLocation: Boolean = true,
     val wallpaperDimAlpha: Float = 0.34f,
@@ -69,7 +80,7 @@ object ThemeCssCodec {
                 rowHeightDp = 64,
                 fontScale = 1.0f,
                 showGridLines = true,
-                showCardStripe = true,
+                showCardStripe = false,
                 showTeacher = false,
                 showLocation = true,
                 wallpaperDimAlpha = 0.34f,
@@ -89,7 +100,7 @@ object ThemeCssCodec {
                 rowHeightDp = 64,
                 fontScale = 1.0f,
                 showGridLines = true,
-                showCardStripe = true,
+                showCardStripe = false,
                 showTeacher = false,
                 showLocation = true,
                 wallpaperDimAlpha = 0.32f,
@@ -109,7 +120,7 @@ object ThemeCssCodec {
                 rowHeightDp = 64,
                 fontScale = 1.0f,
                 showGridLines = false,
-                showCardStripe = true,
+                showCardStripe = false,
                 showTeacher = false,
                 showLocation = true,
                 wallpaperDimAlpha = 0.22f,
@@ -167,6 +178,7 @@ object ThemeCssCodec {
             appendLine("  --accent: $accent;")
             appendLine("  --canvas: $canvas;")
             appendLine("  --card-style: ${sheet.cardStyle.key}; /* glass | soft | solid | outline */")
+            appendLine("  --overlap-mode: ${sheet.overlapMode.key}; /* stacked | side-by-side */")
             appendLine("  --card-radius: ${sheet.cardRadiusDp}dp;")
             appendLine("  --card-opacity: $opacityPct;")
             appendLine("  --card-gap: ${sheet.cardGapDp}dp;")
@@ -232,6 +244,11 @@ object ThemeCssCodec {
                     val style = CourseCardStyle.fromKey(value)
                     if (style != null) { sheet = sheet.copy(cardStyle = style); applied++ }
                     else warnings.add("未知卡片风格：$value（可选 glass/soft/solid/outline）")
+                }
+                "overlap-mode" -> {
+                    val mode = OverlapDisplayMode.fromKey(value)
+                    if (mode != null) { sheet = sheet.copy(overlapMode = mode); applied++ }
+                    else warnings.add("未知重叠显示方式：$value（可选 stacked/side-by-side）")
                 }
                 "card-radius" -> parseNumber(value)?.let {
                     sheet = sheet.copy(cardRadiusDp = it.roundToInt().coerceIn(6, 18)); applied++

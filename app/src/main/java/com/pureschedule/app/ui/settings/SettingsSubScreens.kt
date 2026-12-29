@@ -85,6 +85,7 @@ import com.pureschedule.app.ui.automation.SwitchRow
 import com.pureschedule.app.ui.schedule.AppUiState
 import com.pureschedule.app.ui.schedule.CourseGridCard
 import com.pureschedule.app.ui.theme.CourseCardStyle
+import com.pureschedule.app.ui.theme.OverlapDisplayMode
 import com.pureschedule.app.ui.theme.LocalPureColors
 import com.pureschedule.app.ui.theme.PureCard
 import com.pureschedule.app.ui.theme.PureColorWheelDialog
@@ -123,6 +124,7 @@ fun AppearanceSettingsScreen(
     val showNonCurrentWeek by ThemePrefs.showNonCurrentWeek.collectAsState()
     val accentHex by ThemePrefs.accentColorHex.collectAsState()
     val cardStyle by ThemePrefs.cardStyle.collectAsState()
+    val overlapMode by ThemePrefs.overlapMode.collectAsState()
     val cardOpacity by ThemePrefs.cardOpacity.collectAsState()
     val cardGapDp by ThemePrefs.cardGapDp.collectAsState()
     val fontScale by ThemePrefs.fontScale.collectAsState()
@@ -342,6 +344,13 @@ fun AppearanceSettingsScreen(
                         items = CourseCardStyle.entries.map { it.label },
                         selectedIndex = CourseCardStyle.entries.indexOf(cardStyle),
                         onSelect = { idx -> ThemePrefs.setCardStyle(context, CourseCardStyle.entries[idx]) }
+                    )
+
+                    Text("重叠课程显示方式", fontWeight = FontWeight.Medium, fontSize = 14.sp, color = colors.textPrimary)
+                    PureSegmentedControl(
+                        items = OverlapDisplayMode.entries.map { it.label },
+                        selectedIndex = OverlapDisplayMode.entries.indexOf(overlapMode),
+                        onSelect = { idx -> ThemePrefs.setOverlapMode(context, OverlapDisplayMode.entries[idx]) }
                     )
 
                     Text("单节格子高度（${rowHeightDp}dp）", fontWeight = FontWeight.Medium, fontSize = 14.sp, color = colors.textPrimary)

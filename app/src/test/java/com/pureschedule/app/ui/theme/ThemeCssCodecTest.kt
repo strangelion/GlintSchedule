@@ -13,6 +13,7 @@ class ThemeCssCodecTest {
             accentHex = "#FF4D6D",
             canvasHex = "#F8F4F0",
             cardStyle = CourseCardStyle.SOFT,
+            overlapMode = OverlapDisplayMode.SIDE_BY_SIDE,
             cardRadiusDp = 15,
             cardOpacity = 0.78f,
             cardGapDp = 3,
@@ -31,6 +32,7 @@ class ThemeCssCodecTest {
         assertEquals(original.accentHex, parsed.sheet.accentHex)
         assertEquals(original.canvasHex, parsed.sheet.canvasHex)
         assertEquals(original.cardStyle, parsed.sheet.cardStyle)
+        assertEquals(original.overlapMode, parsed.sheet.overlapMode)
         assertEquals(original.cardRadiusDp, parsed.sheet.cardRadiusDp)
         assertEquals(original.cardOpacity, parsed.sheet.cardOpacity, 0.01f)
         assertEquals(original.cardGapDp, parsed.sheet.cardGapDp)

@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import com.pureschedule.app.ui.theme.CourseCardStyle
+import com.pureschedule.app.ui.theme.OverlapDisplayMode
 import com.pureschedule.app.ui.theme.ThemeCssCodec
 import com.pureschedule.app.ui.theme.ThemeStyleSheet
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -49,6 +50,7 @@ object ThemePrefs {
     private const val KEY_ACCENT_HEX = "accent_color_hex"
     private const val KEY_CANVAS_HEX = "custom_canvas_hex"
     private const val KEY_CARD_STYLE = "card_style"
+    private const val KEY_OVERLAP_MODE = "overlap_display_mode"
     private const val KEY_CARD_OPACITY = "card_opacity"
     private const val KEY_CARD_GAP_DP = "card_gap_dp"
     private const val KEY_FONT_SCALE = "font_scale"
@@ -107,6 +109,9 @@ object ThemePrefs {
     private val _cardStyle = MutableStateFlow(CourseCardStyle.GLASS)
     val cardStyle: StateFlow<CourseCardStyle> = _cardStyle.asStateFlow()
 
+    private val _overlapMode = MutableStateFlow(OverlapDisplayMode.STACKED)
+    val overlapMode: StateFlow<OverlapDisplayMode> = _overlapMode.asStateFlow()
+
     private val _cardOpacity = MutableStateFlow(0.86f)
     val cardOpacity: StateFlow<Float> = _cardOpacity.asStateFlow()
 
@@ -119,7 +124,7 @@ object ThemePrefs {
     private val _showGridLines = MutableStateFlow(true)
     val showGridLines: StateFlow<Boolean> = _showGridLines.asStateFlow()
 
-    private val _showCardStripe = MutableStateFlow(true)
+    private val _showCardStripe = MutableStateFlow(false)
     val showCardStripe: StateFlow<Boolean> = _showCardStripe.asStateFlow()
 
     private val _showTeacherOnCard = MutableStateFlow(false)
@@ -164,11 +169,13 @@ object ThemePrefs {
         _customCanvasHex.value = prefs.getString(KEY_CANVAS_HEX, null)?.let { ThemeCssCodec.normalizeHex(it) }
         _cardStyle.value = prefs.getString(KEY_CARD_STYLE, null)
             ?.let { CourseCardStyle.fromKey(it) } ?: CourseCardStyle.GLASS
+        _overlapMode.value = prefs.getString(KEY_OVERLAP_MODE, null)
+            ?.let { OverlapDisplayMode.fromKey(it) } ?: OverlapDisplayMode.STACKED
         _cardOpacity.value = prefs.getFloat(KEY_CARD_OPACITY, 0.86f).coerceIn(0.25f, 1.0f)
         _cardGapDp.value = prefs.getInt(KEY_CARD_GAP_DP, 2).coerceIn(1, 5)
         _fontScale.value = prefs.getFloat(KEY_FONT_SCALE, 1.0f).coerceIn(0.85f, 1.25f)
         _showGridLines.value = prefs.getBoolean(KEY_SHOW_GRID_LINES, true)
-        _showCardStripe.value = prefs.getBoolean(KEY_SHOW_CARD_STRIPE, true)
+        _showCardStripe.value = prefs.getBoolean(KEY_SHOW_CARD_STRIPE, false)
         _showTeacherOnCard.value = prefs.getBoolean(KEY_SHOW_TEACHER, false)
         _showLocationOnCard.value = prefs.getBoolean(KEY_SHOW_LOCATION, true)
         val rawPalette = prefs.getString(KEY_PALETTE_HEXES, null)
@@ -240,6 +247,11 @@ object ThemePrefs {
         prefs(context).edit().putString(KEY_CARD_STYLE, style.key).apply()
     }
 
+    fun setOverlapMode(context: Context, mode: OverlapDisplayMode) {
+        _overlapMode.value = mode
+        prefs(context).edit().putString(KEY_OVERLAP_MODE, mode.key).apply()
+    }
+
     fun setCardOpacity(context: Context, opacity: Float) {
         val clamped = opacity.coerceIn(0.25f, 1.0f)
         _cardOpacity.value = clamped
@@ -288,6 +300,7 @@ object ThemePrefs {
         accentHex = _accentColorHex.value,
         canvasHex = _customCanvasHex.value,
         cardStyle = _cardStyle.value,
+        overlapMode = _overlapMode.value,
         cardRadiusDp = _cardCornerRadiusDp.value,
         cardOpacity = _cardOpacity.value,
         cardGapDp = _cardGapDp.value,
@@ -305,6 +318,7 @@ object ThemePrefs {
         setAccentColorHex(context, sheet.accentHex)
         setCustomCanvasHex(context, sheet.canvasHex)
         setCardStyle(context, sheet.cardStyle)
+        setOverlapMode(context, sheet.overlapMode)
         setCardCornerRadiusDp(context, sheet.cardRadiusDp)
         setCardOpacity(context, sheet.cardOpacity)
         setCardGapDp(context, sheet.cardGapDp)

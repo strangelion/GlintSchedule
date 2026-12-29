@@ -74,6 +74,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.PlatformTextStyle
@@ -91,6 +92,7 @@ import com.pureschedule.app.engine.ResolvedClassInstance
 import com.pureschedule.app.engine.ScheduleCalculator
 import com.pureschedule.app.model.TaskTriggerPhase
 import com.pureschedule.app.ui.theme.CourseCardStyle
+import com.pureschedule.app.ui.theme.OverlapDisplayMode
 import com.pureschedule.app.ui.theme.LocalDockVisible
 import com.pureschedule.app.ui.theme.LocalPureColors
 import com.pureschedule.app.ui.theme.PureCard
@@ -135,6 +137,7 @@ fun ScheduleScreen(
 
     var todayMode by remember { mutableStateOf(false) }
     var selectedInstance by remember { mutableStateOf<ResolvedClassInstance?>(null) }
+    var selectedOverlapCluster by remember { mutableStateOf<List<ResolvedClassInstance>?>(null) }
     var confirmDeleteCourseId by remember { mutableStateOf<Long?>(null) }
     var movingInstance by remember { mutableStateOf<ResolvedClassInstance?>(null) }
     var unscheduledExpanded by remember { mutableStateOf(false) }
@@ -272,6 +275,7 @@ fun ScheduleScreen(
                         state = state,
                         hasWallpaper = hasActiveWallpaper,
                         onCourseClick = { selectedInstance = it },
+                        onOverlapClusterClick = { selectedOverlapCluster = it },
                         onEmptyCellClick = { day, section -> onAddCourse(day, section) },
                         onJumpToWeek = { targetWeek ->
                             scope.launch {
@@ -292,6 +296,93 @@ fun ScheduleScreen(
                 .navigationBarsPadding()
                 .padding(end = 16.dp, bottom = fabBottomPad)
         )
+    }
+
+    selectedOverlapCluster?.let { cluster ->
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        val fmt = DateTimeFormatter.ofPattern("HH:mm")
+        ModalBottomSheet(
+            onDismissRequest = { selectedOverlapCluster = null },
+            sheetState = sheetState,
+            containerColor = colors.card
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 6.dp)
+                    .padding(bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = "该时段有 ${cluster.size} 门重叠课程",
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = colors.textPrimary
+                )
+                cluster.forEach { inst ->
+                    val dotColor = if (inst.isNonCurrentWeek) colors.textMuted else parseCourseColor(inst.course.colorHex)
+                    PureCard(
+                        cornerRadius = 14.dp,
+                        onClick = {
+                            selectedOverlapCluster = null
+                            selectedInstance = inst
+                        }
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 11.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .width(4.dp)
+                                    .height(34.dp)
+                                    .clip(RoundedCornerShape(2.dp))
+                                    .background(dotColor)
+                            )
+                            Spacer(Modifier.width(11.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        text = inst.course.name,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 14.sp,
+                                        color = if (inst.isNonCurrentWeek) colors.textMuted else colors.textPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false)
+                                    )
+                                    inst.badgeText?.let { b ->
+                                        Spacer(Modifier.width(6.dp))
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(5.dp))
+                                                .background(if (inst.isNonCurrentWeek) colors.cardSubtle else colors.accentSoft)
+                                                .padding(horizontal = 5.dp, vertical = 1.dp)
+                                        ) {
+                                            Text(
+                                                text = b,
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = if (inst.isNonCurrentWeek) colors.textMuted else colors.accent
+                                            )
+                                        }
+                                    }
+                                }
+                                Spacer(Modifier.height(2.dp))
+                                val meta = listOfNotNull(
+                                    "第${inst.session.startSection}-${inst.session.endSection}节 ${inst.startDateTime.format(fmt)}-${inst.endDateTime.format(fmt)}",
+                                    inst.effectiveLocation.takeIf { it.isNotBlank() },
+                                    inst.effectiveTeacher.takeIf { it.isNotBlank() }
+                                ).joinToString(" · ")
+                                Text(meta, fontSize = 11.5.sp, color = colors.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 
     selectedInstance?.let { inst ->
@@ -460,6 +551,7 @@ private fun WeeklyTimetableGrid(
     state: AppUiState,
     hasWallpaper: Boolean,
     onCourseClick: (ResolvedClassInstance) -> Unit,
+    onOverlapClusterClick: (List<ResolvedClassInstance>) -> Unit,
     onEmptyCellClick: (dayOfWeek: Int, startSection: Int) -> Unit,
     onJumpToWeek: (Int) -> Unit
 ) {
@@ -467,6 +559,7 @@ private fun WeeklyTimetableGrid(
     val rowHeightPref by ThemePrefs.rowHeightDp.collectAsState()
     val cornerRadiusPref by ThemePrefs.cardCornerRadiusDp.collectAsState()
     val cardStyle by ThemePrefs.cardStyle.collectAsState()
+    val overlapMode by ThemePrefs.overlapMode.collectAsState()
     val cardOpacity by ThemePrefs.cardOpacity.collectAsState()
     val cardGapDp by ThemePrefs.cardGapDp.collectAsState()
     val fontScale by ThemePrefs.fontScale.collectAsState()
@@ -634,42 +727,143 @@ private fun WeeklyTimetableGrid(
                         }
                     }
 
-                    placed.forEach { slot ->
-                        val inst = slot.instance
-                        val start = inst.session.startSection.coerceIn(1, maxSection)
-                        val end = inst.session.endSection.coerceIn(start, maxSection)
-                        val span = end - start + 1
-                        val gap = cardGapDp.dp
-                        val topOffset = rowHeight * (start - 1) + gap
-                        val cardHeight = (rowHeight * span - gap * 2).coerceAtLeast(24.dp)
-                        val laneWidth = colWidth / slot.laneCount
-                        val leftOffset = laneWidth * slot.laneIndex
-                        val isOffWeek = inst.isNonCurrentWeek
-                        val hasCustomRule = !isOffWeek && inst.course.overrideAutomation
-                        val hasTask = !isOffWeek && state.tasks.any { it.courseId == inst.course.id && !it.completed }
+                    if (overlapMode == OverlapDisplayMode.STACKED) {
+                        val clusters = remember(dayClasses) { computeOverlapClusters(dayClasses) }
+                        clusters.forEach { cluster ->
+                            val start = cluster.startSection.coerceIn(1, maxSection)
+                            val end = cluster.endSection.coerceIn(start, maxSection)
+                            val span = end - start + 1
+                            val gap = cardGapDp.dp
+                            val topOffset = rowHeight * (start - 1) + gap
+                            val cardHeight = (rowHeight * span - gap * 2).coerceAtLeast(24.dp)
+                            val inst = cluster.primary
+                            val isOffWeek = inst.isNonCurrentWeek
+                            val hasCustomRule = !isOffWeek && inst.course.overrideAutomation
+                            val hasTask = !isOffWeek && state.tasks.any { it.courseId == inst.course.id && !it.completed }
 
-                        CourseGridCard(
-                            name = inst.course.name,
-                            location = if (showLocationOnCard) inst.effectiveLocation else "",
-                            teacher = if (showTeacherOnCard) inst.effectiveTeacher else "",
-                            badgeText = inst.badgeText,
-                            baseColor = if (isOffWeek) colors.textMuted else parseCourseColor(inst.course.colorHex),
-                            style = cardStyle,
-                            cornerRadiusDp = cornerRadiusPref,
-                            opacity = if (isOffWeek) 0.48f else cardOpacity,
-                            fontScale = fontScale * (if (slot.laneCount > 1) 0.88f else 1f),
-                            showStripe = showCardStripe,
-                            isOffWeek = isOffWeek,
-                            hasDot = hasCustomRule || hasTask,
-                            dotColor = if (hasCustomRule) colors.warning else parseCourseColor(inst.course.colorHex),
-                            maxNameLines = if (span >= 2) 4 else 2,
-                            modifier = Modifier
-                                .width(laneWidth)
-                                .height(cardHeight)
-                                .offset(x = leftOffset, y = topOffset)
-                                .padding(horizontal = gap * 0.7f)
-                                .clickable { onCourseClick(inst) }
-                        )
+                            if (cluster.all.size == 1) {
+                                CourseGridCard(
+                                    name = inst.course.name,
+                                    location = if (showLocationOnCard) inst.effectiveLocation else "",
+                                    teacher = if (showTeacherOnCard) inst.effectiveTeacher else "",
+                                    badgeText = inst.badgeText,
+                                    baseColor = if (isOffWeek) colors.textMuted else parseCourseColor(inst.course.colorHex),
+                                    style = cardStyle,
+                                    cornerRadiusDp = cornerRadiusPref,
+                                    opacity = if (isOffWeek) 0.48f else cardOpacity,
+                                    fontScale = fontScale,
+                                    showStripe = showCardStripe,
+                                    isOffWeek = isOffWeek,
+                                    hasDot = hasCustomRule || hasTask,
+                                    dotColor = if (hasCustomRule) colors.warning else parseCourseColor(inst.course.colorHex),
+                                    maxNameLines = if (span >= 2) 4 else 2,
+                                    modifier = Modifier
+                                        .width(colWidth)
+                                        .height(cardHeight)
+                                        .offset(x = 0.dp, y = topOffset)
+                                        .padding(horizontal = gap * 0.7f)
+                                        .clickable { onCourseClick(inst) }
+                                )
+                            } else {
+                                val secondColor = cluster.all.getOrNull(1)?.let {
+                                    if (it.isNonCurrentWeek) colors.textMuted else parseCourseColor(it.course.colorHex)
+                                } ?: colors.accent
+                                val shape = RoundedCornerShape(cornerRadiusPref.dp)
+                                Box(
+                                    modifier = Modifier
+                                        .width(colWidth)
+                                        .height(cardHeight)
+                                        .offset(x = 0.dp, y = topOffset)
+                                        .padding(horizontal = gap * 0.7f)
+                                        .clickable { onOverlapClusterClick(cluster.all) }
+                                ) {
+                                    // Subtle back-layer card peeking underneath to hint stacked courses
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .padding(start = 2.5.dp, top = 2.5.dp)
+                                            .clip(shape)
+                                            .background(secondColor.copy(alpha = if (colors.isDark) 0.34f else 0.26f))
+                                    )
+                                    CourseGridCard(
+                                        name = inst.course.name,
+                                        location = if (showLocationOnCard) inst.effectiveLocation else "",
+                                        teacher = if (showTeacherOnCard) inst.effectiveTeacher else "",
+                                        badgeText = inst.badgeText,
+                                        baseColor = if (isOffWeek) colors.textMuted else parseCourseColor(inst.course.colorHex),
+                                        style = cardStyle,
+                                        cornerRadiusDp = cornerRadiusPref,
+                                        opacity = if (isOffWeek) 0.48f else cardOpacity,
+                                        fontScale = fontScale,
+                                        showStripe = showCardStripe,
+                                        isOffWeek = isOffWeek,
+                                        hasDot = false,
+                                        maxNameLines = if (span >= 2) 4 else 2,
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .padding(end = 2.5.dp, bottom = 2.5.dp)
+                                    )
+                                    // Compact overlap count pill "+N"
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .padding(top = 3.dp, end = 5.dp)
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(colors.accent)
+                                            .padding(horizontal = 4.dp, vertical = 1.dp)
+                                    ) {
+                                        Text(
+                                            text = "+${cluster.all.size - 1}",
+                                            style = TextStyle(
+                                                color = Color.White,
+                                                fontSize = 8.sp,
+                                                lineHeight = 9.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                platformStyle = PlatformTextStyle(includeFontPadding = false)
+                                            )
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        placed.forEach { slot ->
+                            val inst = slot.instance
+                            val start = inst.session.startSection.coerceIn(1, maxSection)
+                            val end = inst.session.endSection.coerceIn(start, maxSection)
+                            val span = end - start + 1
+                            val gap = cardGapDp.dp
+                            val topOffset = rowHeight * (start - 1) + gap
+                            val cardHeight = (rowHeight * span - gap * 2).coerceAtLeast(24.dp)
+                            val laneWidth = colWidth / slot.laneCount
+                            val leftOffset = laneWidth * slot.laneIndex
+                            val isOffWeek = inst.isNonCurrentWeek
+                            val hasCustomRule = !isOffWeek && inst.course.overrideAutomation
+                            val hasTask = !isOffWeek && state.tasks.any { it.courseId == inst.course.id && !it.completed }
+
+                            CourseGridCard(
+                                name = inst.course.name,
+                                location = if (showLocationOnCard) inst.effectiveLocation else "",
+                                teacher = if (showTeacherOnCard) inst.effectiveTeacher else "",
+                                badgeText = inst.badgeText,
+                                baseColor = if (isOffWeek) colors.textMuted else parseCourseColor(inst.course.colorHex),
+                                style = cardStyle,
+                                cornerRadiusDp = cornerRadiusPref,
+                                opacity = if (isOffWeek) 0.48f else cardOpacity,
+                                fontScale = fontScale * (if (slot.laneCount > 1) 0.88f else 1f),
+                                showStripe = showCardStripe,
+                                isOffWeek = isOffWeek,
+                                hasDot = hasCustomRule || hasTask,
+                                dotColor = if (hasCustomRule) colors.warning else parseCourseColor(inst.course.colorHex),
+                                maxNameLines = if (span >= 2) 4 else 2,
+                                modifier = Modifier
+                                    .width(laneWidth)
+                                    .height(cardHeight)
+                                    .offset(x = leftOffset, y = topOffset)
+                                    .padding(horizontal = gap * 0.7f)
+                                    .clickable { onCourseClick(inst) }
+                            )
+                        }
                     }
                 }
             }
@@ -710,6 +904,43 @@ private data class PlacedClassSlot(
     val laneCount: Int
 )
 
+private data class StackedClassCluster(
+    val primary: ResolvedClassInstance,
+    val all: List<ResolvedClassInstance>,
+    val startSection: Int,
+    val endSection: Int
+)
+
+private fun computeOverlapClusters(classes: List<ResolvedClassInstance>): List<StackedClassCluster> {
+    if (classes.isEmpty()) return emptyList()
+    val sorted = classes.sortedWith(compareBy({ it.session.startSection }, { -it.session.endSection }))
+    val groups = mutableListOf<MutableList<ResolvedClassInstance>>()
+    var cur = mutableListOf<ResolvedClassInstance>()
+    var clusterEnd = -1
+    for (inst in sorted) {
+        if (cur.isEmpty() || inst.session.startSection <= clusterEnd) {
+            cur.add(inst)
+            clusterEnd = maxOf(clusterEnd, inst.session.endSection)
+        } else {
+            groups.add(cur)
+            cur = mutableListOf(inst)
+            clusterEnd = inst.session.endSection
+        }
+    }
+    if (cur.isNotEmpty()) groups.add(cur)
+    return groups.map { group ->
+        val ordered = group.sortedWith(
+            compareBy<ResolvedClassInstance>({ it.isNonCurrentWeek }, { it.session.startSection }, { -it.session.endSection })
+        )
+        StackedClassCluster(
+            primary = ordered.first(),
+            all = ordered,
+            startSection = ordered.minOf { it.session.startSection },
+            endSection = ordered.maxOf { it.session.endSection }
+        )
+    }
+}
+
 /**
  * Refined, customizable timetable course card supporting 4 distinct visual styles:
  * GLASS (琉璃磨砂), SOFT (柔彩渐变), SOLID (鲜明纯色), OUTLINE (极简线框).
@@ -745,50 +976,56 @@ fun CourseGridCard(
         )
         style == CourseCardStyle.GLASS -> Brush.verticalGradient(
             if (colors.isDark) listOf(
-                baseColor.copy(alpha = 0.34f * op),
-                baseColor.copy(alpha = 0.18f * op)
+                lerp(Color(0xFF161D28), baseColor, 0.30f).copy(alpha = 0.80f * op),
+                lerp(Color(0xFF111722), baseColor, 0.22f).copy(alpha = 0.68f * op)
             ) else listOf(
-                Color.White.copy(alpha = 0.72f * op),
-                baseColor.copy(alpha = 0.18f * op)
+                lerp(Color.White, baseColor, 0.20f).copy(alpha = 0.86f * op),
+                lerp(Color.White, baseColor, 0.30f).copy(alpha = 0.80f * op)
             )
         )
         style == CourseCardStyle.SOFT -> Brush.linearGradient(
             if (colors.isDark) listOf(
-                baseColor.copy(alpha = 0.28f * op),
-                baseColor.copy(alpha = 0.14f * op)
+                lerp(Color(0xFF171E29), baseColor, 0.26f).copy(alpha = 0.88f * op),
+                lerp(Color(0xFF141A24), baseColor, 0.18f).copy(alpha = 0.84f * op)
             ) else listOf(
-                baseColor.copy(alpha = 0.16f * op),
-                baseColor.copy(alpha = 0.08f * op)
+                lerp(Color.White, baseColor, 0.15f).copy(alpha = 0.94f * op),
+                lerp(Color.White, baseColor, 0.24f).copy(alpha = 0.90f * op)
             )
         )
         style == CourseCardStyle.SOLID -> Brush.verticalGradient(
             listOf(
                 baseColor.copy(alpha = 0.96f * op),
-                baseColor.copy(alpha = 0.80f * op)
+                lerp(baseColor, Color.Black, 0.14f).copy(alpha = 0.90f * op)
             )
         )
         else -> Brush.verticalGradient(
             listOf(
-                (if (colors.isDark) Color(0xFF121822) else Color.White).copy(alpha = 0.32f * op),
+                (if (colors.isDark) Color(0xFF121822) else Color.White).copy(alpha = 0.28f * op),
                 baseColor.copy(alpha = 0.08f * op)
             )
         )
     }
 
+    val borderWidth = when {
+        isOffWeek -> 0.6.dp
+        style == CourseCardStyle.OUTLINE -> 1.dp
+        style == CourseCardStyle.SOFT -> 0.5.dp
+        else -> 0.75.dp
+    }
     val borderBrush: Brush = when {
         isOffWeek -> Brush.linearGradient(listOf(colors.border.copy(alpha = 0.55f), colors.border.copy(alpha = 0.35f)))
         style == CourseCardStyle.GLASS -> Brush.linearGradient(
-            if (colors.isDark) listOf(Color.White.copy(alpha = 0.28f), baseColor.copy(alpha = 0.25f))
-            else listOf(Color.White.copy(alpha = 0.95f), baseColor.copy(alpha = 0.28f))
+            if (colors.isDark) listOf(Color.White.copy(alpha = 0.28f), baseColor.copy(alpha = 0.24f))
+            else listOf(Color.White.copy(alpha = 0.85f), baseColor.copy(alpha = 0.25f))
         )
         style == CourseCardStyle.SOFT -> Brush.linearGradient(
-            listOf(baseColor.copy(alpha = 0.18f), baseColor.copy(alpha = 0.08f))
+            listOf(baseColor.copy(alpha = 0.14f), baseColor.copy(alpha = 0.06f))
         )
         style == CourseCardStyle.SOLID -> Brush.linearGradient(
-            listOf(Color.White.copy(alpha = 0.28f), baseColor.copy(alpha = 0.15f))
+            listOf(Color.White.copy(alpha = 0.24f), baseColor.copy(alpha = 0.12f))
         )
         else -> Brush.linearGradient(
-            listOf(baseColor.copy(alpha = 0.72f), baseColor.copy(alpha = 0.42f))
+            listOf(baseColor.copy(alpha = 0.62f), baseColor.copy(alpha = 0.44f))
         )
     }
 
@@ -796,15 +1033,16 @@ fun CourseGridCard(
         isOffWeek -> colors.textMuted.copy(alpha = 0.72f)
         style == CourseCardStyle.SOLID -> Color.White
         colors.isDark -> Color(0xFFF3F7FC)
-        else -> baseColor
+        else -> lerp(baseColor, Color.Black, 0.30f)
     }
     val subColor = when {
         isOffWeek -> colors.textMuted.copy(alpha = 0.56f)
-        style == CourseCardStyle.SOLID -> Color.White.copy(alpha = 0.86f)
+        style == CourseCardStyle.SOLID -> Color.White.copy(alpha = 0.88f)
         colors.isDark -> Color(0xFFCFD8E4)
-        else -> colors.textSecondary
+        else -> lerp(baseColor, Color.Black, 0.12f).copy(alpha = 0.76f)
     }
 
+    val renderStripe = showStripe && style != CourseCardStyle.SOLID && style != CourseCardStyle.OUTLINE
     val footerText = listOfNotNull(
         location.takeIf { it.isNotBlank() },
         teacher.takeIf { it.isNotBlank() }
@@ -814,27 +1052,35 @@ fun CourseGridCard(
         modifier = modifier
             .clip(shape)
             .background(bgBrush)
-            .border(if (style == CourseCardStyle.OUTLINE) 1.dp else 0.75.dp, borderBrush, shape)
+            .border(borderWidth, borderBrush, shape)
     ) {
-        if (showStripe && style != CourseCardStyle.SOLID) {
+        if (renderStripe) {
             Box(
                 modifier = Modifier
                     .align(Alignment.CenterStart)
-                    .padding(start = 2.5.dp, top = 5.dp, bottom = 5.dp)
-                    .width(2.8.dp)
+                    .width(3.dp)
                     .fillMaxHeight()
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(if (isOffWeek) colors.textMuted.copy(alpha = 0.42f) else baseColor)
+                    .background(
+                        Brush.verticalGradient(
+                            if (isOffWeek) listOf(
+                                colors.textMuted.copy(alpha = 0.42f),
+                                colors.textMuted.copy(alpha = 0.28f)
+                            ) else listOf(
+                                baseColor.copy(alpha = 0.88f),
+                                baseColor.copy(alpha = 0.62f)
+                            )
+                        )
+                    )
             )
         }
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(
-                    start = if (showStripe && style != CourseCardStyle.SOLID) 7.5.dp else 5.5.dp,
-                    end = 4.dp,
-                    top = 4.dp,
-                    bottom = 4.dp
+                    start = if (renderStripe) 7.dp else 5.5.dp,
+                    end = 5.dp,
+                    top = 5.dp,
+                    bottom = 5.dp
                 ),
             verticalArrangement = Arrangement.SpaceBetween
         ) {
@@ -842,18 +1088,25 @@ fun CourseGridCard(
                 badgeText?.let { badge ->
                     Text(
                         text = badge,
-                        color = if (style == CourseCardStyle.SOLID && !isOffWeek) Color.White.copy(alpha = 0.9f) else if (isOffWeek) colors.textMuted else baseColor,
-                        fontSize = (7.8f * fontScale).sp,
-                        lineHeight = (9.2f * fontScale).sp,
-                        fontWeight = FontWeight.Bold
+                        style = TextStyle(
+                            color = if (style == CourseCardStyle.SOLID && !isOffWeek) Color.White.copy(alpha = 0.92f) else if (isOffWeek) colors.textMuted else lerp(baseColor, Color.Black, 0.18f),
+                            fontSize = (7.8f * fontScale).sp,
+                            lineHeight = (9.2f * fontScale).sp,
+                            fontWeight = FontWeight.Bold,
+                            platformStyle = PlatformTextStyle(includeFontPadding = false)
+                        )
                     )
+                    Spacer(Modifier.height(1.dp))
                 }
                 Text(
                     text = name,
-                    color = titleColor,
-                    fontSize = (10.2f * fontScale).sp,
-                    lineHeight = (12.2f * fontScale).sp,
-                    fontWeight = FontWeight.SemiBold,
+                    style = TextStyle(
+                        color = titleColor,
+                        fontSize = (10.2f * fontScale).sp,
+                        lineHeight = (12.2f * fontScale).sp,
+                        fontWeight = FontWeight.SemiBold,
+                        platformStyle = PlatformTextStyle(includeFontPadding = false)
+                    ),
                     maxLines = maxNameLines,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -861,9 +1114,12 @@ fun CourseGridCard(
             if (footerText.isNotBlank()) {
                 Text(
                     text = footerText,
-                    color = subColor,
-                    fontSize = (8.4f * fontScale).sp,
-                    lineHeight = (10.0f * fontScale).sp,
+                    style = TextStyle(
+                        color = subColor,
+                        fontSize = (8.3f * fontScale).sp,
+                        lineHeight = (9.8f * fontScale).sp,
+                        platformStyle = PlatformTextStyle(includeFontPadding = false)
+                    ),
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
