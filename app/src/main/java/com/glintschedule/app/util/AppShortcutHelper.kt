@@ -1,7 +1,12 @@
 package com.glintschedule.app.util
 
+import android.app.AppOpsManager
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.Process
+import android.provider.Settings
 import androidx.core.content.pm.ShortcutInfoCompat
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.graphics.drawable.IconCompat
@@ -15,9 +20,8 @@ import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 
 /**
- * Manages cross-brand dynamic launcher long-press shortcuts via ShortcutManagerCompat.
- * Works across Xiaomi HyperOS, OPPO ColorOS, vivo OriginOS, Huawei HarmonyOS, Honor,
- * Samsung OneUI, and stock Android Pixel launchers.
+ * Manages cross-brand dynamic launcher long-press shortcuts and OEM desktop shortcut permissions
+ * (e.g., Xiaomi HyperOS / MIUI OP_INSTALL_SHORTCUT = 10017) required for in-app widget pinning.
  */
 object AppShortcutHelper {
     const val ACTION_TODAY = "com.glintschedule.app.SHORTCUT_TODAY"
@@ -27,7 +31,53 @@ object AppShortcutHelper {
     const val ACTION_TASKS = "com.glintschedule.app.SHORTCUT_TASKS"
 
     private const val ID_DYNAMIC_NEXT = "dynamic_next_class"
+    private const val MIUI_OP_INSTALL_SHORTCUT = 10017
     private val timeFmt = DateTimeFormatter.ofPattern("HH:mm")
+
+    /**
+     * Checks whether the system allows creating desktop shortcuts / pinning widgets from inside the app.
+     * Returns `true`/`false` on Xiaomi/Redmi/POCO (HyperOS/MIUI), or `null` when OEM exposes no AppOp check.
+     */
+    fun isDesktopShortcutPermissionGranted(context: Context): Boolean? {
+        val m = Build.MANUFACTURER.lowercase()
+        val isXiaomi = m.contains("xiaomi") || m.contains("redmi") || m.contains("poco")
+        if (!isXiaomi) return null
+        return runCatching {
+            val ops = context.getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
+            val method = ops.javaClass.getMethod(
+                "checkOpNoThrow",
+                Int::class.javaPrimitiveType,
+                Int::class.javaPrimitiveType,
+                String::class.java
+            )
+            val mode = method.invoke(ops, MIUI_OP_INSTALL_SHORTCUT, Process.myUid(), context.packageName) as Int
+            mode == AppOpsManager.MODE_ALLOWED
+        }.getOrNull()
+    }
+
+    /** Opens the OEM permission editor (Xiaomi HyperOS/MIUI) or standard App Info settings. */
+    fun openDesktopShortcutPermissionSettings(context: Context) {
+        val candidates = listOf(
+            Intent("miui.intent.action.APP_PERM_EDITOR").apply {
+                setClassName("com.miui.securitycenter", "com.miui.permcenter.permissions.PermissionsEditorActivity")
+                putExtra("extra_pkgname", context.packageName)
+            },
+            Intent("miui.intent.action.APP_PERM_EDITOR").apply {
+                putExtra("extra_pkgname", context.packageName)
+            }
+        )
+        for (intent in candidates) {
+            if (runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess) {
+                return
+            }
+        }
+        runCatching {
+            context.startActivity(
+                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}"))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        }
+    }
 
     fun refreshDynamicShortcuts(context: Context) {
         runCatching {

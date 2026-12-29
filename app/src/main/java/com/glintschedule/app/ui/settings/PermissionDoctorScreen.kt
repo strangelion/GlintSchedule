@@ -55,6 +55,7 @@ import com.glintschedule.app.ui.theme.GlintIcons
 import com.glintschedule.app.ui.theme.LocalPureColors
 import com.glintschedule.app.ui.theme.PureCard
 import com.glintschedule.app.ui.theme.PureHeaderBar
+import com.glintschedule.app.util.AppShortcutHelper
 
 @Composable
 fun PermissionDoctorScreen(onBack: () -> Unit) {
@@ -94,6 +95,9 @@ fun PermissionDoctorScreen(onBack: () -> Unit) {
     }
     val overlayGranted = remember(refreshTick) {
         Settings.canDrawOverlays(context)
+    }
+    val shortcutPerm = remember(refreshTick) {
+        AppShortcutHelper.isDesktopShortcutPermissionGranted(context)
     }
 
     Column(modifier = Modifier.fillMaxSize().background(colors.canvas)) {
@@ -154,6 +158,12 @@ fun PermissionDoctorScreen(onBack: () -> Unit) {
                 onAction = {
                     safeStart(context, Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:${context.packageName}")))
                 }
+            )
+            PermissionRow(
+                title = "桌面快捷方式 / 小组件权限（小米/澎湃等）",
+                description = "用于在应用内一键将 4 款课程小组件添加到桌面；未开启时也可在桌面手动添加",
+                granted = shortcutPerm ?: true,
+                onAction = { AppShortcutHelper.openDesktopShortcutPermissionSettings(context) }
             )
             PermissionRow(
                 title = "悬浮窗权限（可选）",

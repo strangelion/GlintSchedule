@@ -50,6 +50,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -57,6 +58,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -91,6 +95,7 @@ import com.glintschedule.app.ui.theme.PureSegmentedControl
 import com.glintschedule.app.ui.theme.PureSelectablePill
 import com.glintschedule.app.ui.theme.ThemeCssCodec
 import com.glintschedule.app.ui.theme.parseCourseColor
+import com.glintschedule.app.util.AppShortcutHelper
 import com.glintschedule.app.util.WeekMaskUtils
 import com.glintschedule.app.widget.AgendaWidgetProvider
 import com.glintschedule.app.widget.NextClassWidgetProvider
@@ -1075,7 +1080,22 @@ fun SemesterManageSettingsScreen(
 private fun WidgetShowcaseGallery(
     onPin: (Class<*>) -> Unit
 ) {
+    val context = LocalContext.current
     val colors = LocalPureColors.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var permTick by remember { mutableIntStateOf(0) }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) permTick++
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    val shortcutGranted = remember(permTick) {
+        AppShortcutHelper.isDesktopShortcutPermissionGranted(context)
+    }
+    var pendingPinClass by remember { mutableStateOf<Class<*>?>(null) }
+
     val items = remember {
         listOf(
             Triple("今日课程", "2×2 小号方卡 · 点击打开琉课", NextClassWidgetProvider::class.java),
@@ -1159,7 +1179,13 @@ private fun WidgetShowcaseGallery(
         Text(selected.second, fontSize = 11.5.sp, color = colors.textSecondary)
 
         Button(
-            onClick = { onPin(selected.third) },
+            onClick = {
+                if (shortcutGranted == false) {
+                    pendingPinClass = selected.third
+                } else {
+                    onPin(selected.third)
+                }
+            },
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(12.dp)
         ) {
@@ -1168,11 +1194,62 @@ private fun WidgetShowcaseGallery(
             Text("一键添加「${selected.first}」到桌面", fontSize = 13.sp)
         }
 
+        if (shortcutGranted == false) {
+            OutlinedButton(
+                onClick = { AppShortcutHelper.openDesktopShortcutPermissionSettings(context) },
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp),
+                border = androidx.compose.foundation.BorderStroke(1.dp, colors.warning.copy(alpha = 0.55f))
+            ) {
+                Icon(GlintIcons.WarningTriangle, null, tint = colors.warning, modifier = Modifier.size(15.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("开启「桌面快捷方式」权限", fontSize = 12.sp, color = colors.warning)
+            }
+        }
+
         Text(
             "也可长按桌面空白处 → 添加小组件 → 安卓小部件 → 搜索「琉课」添加，支持自由拖拽调整大小。",
             fontSize = 11.sp,
             color = colors.textMuted,
             lineHeight = 15.sp
+        )
+    }
+
+    pendingPinClass?.let { targetClass ->
+        AlertDialog(
+            onDismissRequest = { pendingPinClass = null },
+            containerColor = colors.card,
+            shape = RoundedCornerShape(24.dp),
+            titleContentColor = colors.textPrimary,
+            textContentColor = colors.textSecondary,
+            title = { Text("需要「桌面快捷方式」权限", fontSize = 17.sp, fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    "当前系统限制了「桌面快捷方式」权限，可能导致一键添加小组件无弹窗。请前往权限管理开启「桌面快捷方式」后重试，或直接长按桌面手动添加。",
+                    fontSize = 12.5.sp,
+                    lineHeight = 18.sp
+                )
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    pendingPinClass = null
+                    onPin(targetClass)
+                }) { Text("仍然尝试添加", color = colors.textSecondary) }
+            },
+            confirmButton = {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(colors.accent)
+                        .clickable {
+                            pendingPinClass = null
+                            AppShortcutHelper.openDesktopShortcutPermissionSettings(context)
+                        }
+                        .padding(horizontal = 18.dp, vertical = 9.dp)
+                ) {
+                    Text("去开启权限", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
         )
     }
 }
