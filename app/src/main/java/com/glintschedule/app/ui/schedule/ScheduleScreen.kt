@@ -74,8 +74,10 @@ import androidx.compose.ui.unit.sp
 import com.glintschedule.app.data.db.CourseTaskEntity
 import com.glintschedule.app.data.db.CourseWithSessions
 import com.glintschedule.app.data.prefs.AppThemeMode
+import com.glintschedule.app.data.prefs.LiquidGlassStyle
 import com.glintschedule.app.data.prefs.ThemePrefs
 import com.glintschedule.app.data.prefs.WallpaperType
+import com.glintschedule.app.data.prefs.WindowEffectMode
 import com.glintschedule.app.engine.ResolvedClassInstance
 import com.glintschedule.app.engine.ScheduleCalculator
 import com.glintschedule.app.model.TaskTriggerPhase
@@ -83,6 +85,7 @@ import com.glintschedule.app.ui.theme.CourseCardStyle
 import com.glintschedule.app.ui.theme.GlintCalendarDialog
 import com.glintschedule.app.ui.theme.GlintIcons
 import com.glintschedule.app.ui.theme.OverlapDisplayMode
+import com.glintschedule.app.ui.theme.liquidGlassRimBrush
 import com.glintschedule.app.ui.theme.LocalDockVisible
 import com.glintschedule.app.ui.theme.LocalPureColors
 import com.glintschedule.app.ui.theme.PureCard
@@ -101,6 +104,7 @@ import java.time.format.DateTimeFormatter
 @Composable
 fun ScheduleScreen(
     state: AppUiState,
+    forceTodayTrigger: Int = 0,
     onAddCourse: (dayOfWeek: Int?, startSection: Int?) -> Unit,
     onEditCourse: (courseId: Long) -> Unit,
     onDeleteCourse: (courseId: Long) -> Unit,
@@ -115,6 +119,11 @@ fun ScheduleScreen(
 ) {
     val context = LocalContext.current
     val colors = LocalPureColors.current
+    val windowEffect by ThemePrefs.windowEffect.collectAsState()
+    val glassStyle by ThemePrefs.liquidGlassStyle.collectAsState()
+    val sheetBg = if (windowEffect != WindowEffectMode.NONE) {
+        colors.card.copy(alpha = if (colors.isDark) 0.90f else 0.93f)
+    } else colors.card
     val totalWeeks = state.semesterConfig.totalWeeks.coerceIn(1, 30)
     val initialPage = (state.currentWeek - 1).coerceIn(0, totalWeeks - 1)
     val pagerState = rememberPagerState(initialPage = initialPage, pageCount = { totalWeeks })
@@ -128,6 +137,9 @@ fun ScheduleScreen(
     }
 
     var todayMode by remember { mutableStateOf(false) }
+    LaunchedEffect(forceTodayTrigger) {
+        if (forceTodayTrigger > 0) todayMode = true
+    }
     var showWeekPicker by remember { mutableStateOf(false) }
     var selectedInstance by remember { mutableStateOf<ResolvedClassInstance?>(null) }
     var selectedOverlapCluster by remember { mutableStateOf<List<ResolvedClassInstance>?>(null) }
@@ -140,8 +152,12 @@ fun ScheduleScreen(
     }
 
     val displayedWeek = pagerState.currentPage + 1
-    val isViewingCurrentWeek = displayedWeek == state.currentWeek
+    val inSemester = state.currentWeek in 1..totalWeeks
+    val isViewingCurrentWeek = !inSemester || displayedWeek == state.currentWeek
     val today = LocalDate.now()
+    val semesterStatusText = remember(state.semesterConfig.startDateEpochDay, totalWeeks, today) {
+        WeekMaskUtils.formatSemesterStatus(state.semesterConfig.startDateEpochDay, totalWeeks, today)
+    }
     val dockVisible = LocalDockVisible.current
     val fabBottomPad by animateDpAsState(
         targetValue = if (dockVisible) 96.dp else 20.dp,
@@ -219,7 +235,11 @@ fun ScheduleScreen(
                                 }
                             }
                             Text(
-                                text = "${today.monthValue}月${today.dayOfMonth}日 ${WeekMaskUtils.dayOfWeekLabel(today.dayOfWeek.value)}",
+                                text = if (inSemester) {
+                                    "${today.monthValue}月${today.dayOfMonth}日 ${WeekMaskUtils.dayOfWeekLabel(today.dayOfWeek.value)}"
+                                } else {
+                                    "${today.monthValue}月${today.dayOfMonth}日 · $semesterStatusText"
+                                },
                                 fontSize = 11.sp,
                                 color = colors.textSecondary
                             )
@@ -314,7 +334,7 @@ fun ScheduleScreen(
         ModalBottomSheet(
             onDismissRequest = { showWeekPicker = false },
             sheetState = weekSheetState,
-            containerColor = colors.canvas
+            containerColor = if (windowEffect != WindowEffectMode.NONE) colors.canvas.copy(alpha = if (colors.isDark) 0.92f else 0.95f) else colors.canvas
         ) {
             WeekQuickSwitchSheet(
                 displayedWeek = displayedWeek,
@@ -353,7 +373,7 @@ fun ScheduleScreen(
         ModalBottomSheet(
             onDismissRequest = { selectedOverlapCluster = null },
             sheetState = sheetState,
-            containerColor = colors.card
+            containerColor = sheetBg
         ) {
             Column(
                 modifier = Modifier
@@ -440,7 +460,7 @@ fun ScheduleScreen(
         ModalBottomSheet(
             onDismissRequest = { selectedInstance = null },
             sheetState = sheetState,
-            containerColor = colors.card
+            containerColor = sheetBg
         ) {
             CourseDetailSheetContent(
                 instance = inst,
@@ -798,10 +818,16 @@ private fun WeeklyTimetableGrid(
                             val hasCustomRule = !isOffWeek && inst.course.overrideAutomation
                             val hasTask = !isOffWeek && state.tasks.any { it.courseId == inst.course.id && !it.completed }
 
+                            val timeHintFmt = remember { DateTimeFormatter.ofPattern("HH:mm") }
+                            val cardLocLabel = if (inst.isCustomClockTime) {
+                                val range = "${inst.startDateTime.format(timeHintFmt)}-${inst.endDateTime.format(timeHintFmt)}"
+                                if (showLocationOnCard && inst.effectiveLocation.isNotBlank()) "$range · ${inst.effectiveLocation}" else range
+                            } else if (showLocationOnCard) inst.effectiveLocation else ""
+
                             if (cluster.all.size == 1) {
                                 CourseGridCard(
                                     name = inst.course.name,
-                                    location = if (showLocationOnCard) inst.effectiveLocation else "",
+                                    location = cardLocLabel,
                                     teacher = if (showTeacherOnCard) inst.effectiveTeacher else "",
                                     badgeText = inst.badgeText,
                                     baseColor = if (isOffWeek) colors.textMuted else parseCourseColor(inst.course.colorHex),
@@ -844,7 +870,7 @@ private fun WeeklyTimetableGrid(
                                     )
                                     CourseGridCard(
                                         name = inst.course.name,
-                                        location = if (showLocationOnCard) inst.effectiveLocation else "",
+                                        location = cardLocLabel,
                                         teacher = if (showTeacherOnCard) inst.effectiveTeacher else "",
                                         badgeText = inst.badgeText,
                                         baseColor = if (isOffWeek) colors.textMuted else parseCourseColor(inst.course.colorHex),
@@ -1021,6 +1047,8 @@ fun CourseGridCard(
     maxNameLines: Int = 4
 ) {
     val colors = LocalPureColors.current
+    val windowEffect by ThemePrefs.windowEffect.collectAsState()
+    val glassStyle by ThemePrefs.liquidGlassStyle.collectAsState()
     val shape = RoundedCornerShape(cornerRadiusDp.dp)
     val op = opacity.coerceIn(0.25f, 1.0f)
 
@@ -1065,12 +1093,16 @@ fun CourseGridCard(
 
     val borderWidth = when {
         isOffWeek -> 0.6.dp
+        style == CourseCardStyle.GLASS && windowEffect == WindowEffectMode.LIQUID_GLASS && glassStyle == LiquidGlassStyle.PRISM_RAINBOW -> 1.15.dp
         style == CourseCardStyle.OUTLINE -> 1.dp
         style == CourseCardStyle.SOFT -> 0.5.dp
         else -> 0.75.dp
     }
     val borderBrush: Brush = when {
         isOffWeek -> Brush.linearGradient(listOf(colors.border.copy(alpha = 0.55f), colors.border.copy(alpha = 0.35f)))
+        style == CourseCardStyle.GLASS && windowEffect == WindowEffectMode.LIQUID_GLASS -> {
+            liquidGlassRimBrush(colors.isDark, glassStyle)
+        }
         style == CourseCardStyle.GLASS -> Brush.linearGradient(
             if (colors.isDark) listOf(Color.White.copy(alpha = 0.28f), baseColor.copy(alpha = 0.24f))
             else listOf(Color.White.copy(alpha = 0.85f), baseColor.copy(alpha = 0.25f))
@@ -1338,7 +1370,11 @@ private fun TodayAgendaView(
                             }
                             Spacer(Modifier.height(4.dp))
                             Text(
-                                "${inst.startDateTime.format(fmt)}-${inst.endDateTime.format(fmt)} · 第${inst.session.startSection}-${inst.session.endSection}节",
+                                text = if (inst.isCustomClockTime) {
+                                    "${inst.startDateTime.format(fmt)}-${inst.endDateTime.format(fmt)} · 自定义时段"
+                                } else {
+                                    "${inst.startDateTime.format(fmt)}-${inst.endDateTime.format(fmt)} · 第${inst.session.startSection}-${inst.session.endSection}节"
+                                },
                                 fontSize = 12.sp,
                                 color = colors.textSecondary
                             )
@@ -1417,7 +1453,11 @@ private fun CourseDetailSheetContent(
             Icon(GlintIcons.Clock, null, modifier = Modifier.size(17.dp), tint = colors.textSecondary)
             Spacer(Modifier.width(8.dp))
             Text(
-                "${instance.date} ${WeekMaskUtils.dayOfWeekLabel(instance.session.dayOfWeek)} 第${instance.session.startSection}-${instance.session.endSection}节 (${instance.startDateTime.format(fmt)}-${instance.endDateTime.format(fmt)})",
+                text = if (instance.isCustomClockTime) {
+                    "${instance.date} ${WeekMaskUtils.dayOfWeekLabel(instance.session.dayOfWeek)} ${instance.startDateTime.format(fmt)}-${instance.endDateTime.format(fmt)}（自定义时段）"
+                } else {
+                    "${instance.date} ${WeekMaskUtils.dayOfWeekLabel(instance.session.dayOfWeek)} 第${instance.session.startSection}-${instance.session.endSection}节 (${instance.startDateTime.format(fmt)}-${instance.endDateTime.format(fmt)})"
+                },
                 fontSize = 13.sp,
                 color = colors.textPrimary
             )
@@ -1551,18 +1591,22 @@ private fun WeekQuickSwitchSheet(
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(6.dp))
-                            .background(if (previewWeek == currentWeek) colors.accentSoft else colors.cardSubtle)
+                            .background(if (previewWeek == currentWeek && currentWeek in 1..totalWeeks) colors.accentSoft else colors.cardSubtle)
                             .padding(horizontal = 6.dp, vertical = 2.dp)
                     ) {
                         Text(
-                            text = if (previewWeek == currentWeek) "本周 · ${weekCounts[previewWeek] ?: 0}节" else "共 ${weekCounts[previewWeek] ?: 0} 节",
+                            text = if (previewWeek == currentWeek && currentWeek in 1..totalWeeks) {
+                                "本周 · ${weekCounts[previewWeek] ?: 0}节"
+                            } else {
+                                "共 ${weekCounts[previewWeek] ?: 0} 节"
+                            },
                             fontSize = 10.5.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = if (previewWeek == currentWeek) colors.accent else colors.textSecondary
+                            color = if (previewWeek == currentWeek && currentWeek in 1..totalWeeks) colors.accent else colors.textSecondary
                         )
                     }
                     Spacer(Modifier.weight(1f))
-                    if (previewWeek != currentWeek || displayedWeek != currentWeek) {
+                    if (currentWeek in 1..totalWeeks && (previewWeek != currentWeek || displayedWeek != currentWeek)) {
                         Text(
                             text = "回到本周",
                             fontSize = 12.5.sp,
@@ -1575,7 +1619,11 @@ private fun WeekQuickSwitchSheet(
                         )
                     } else {
                         Text(
-                            text = "共 $totalWeeks 周",
+                            text = if (currentWeek in 1..totalWeeks) {
+                                "共 $totalWeeks 周"
+                            } else {
+                                WeekMaskUtils.formatSemesterStatus(state.semesterConfig.startDateEpochDay, totalWeeks)
+                            },
                             fontSize = 11.5.sp,
                             color = colors.textMuted
                         )

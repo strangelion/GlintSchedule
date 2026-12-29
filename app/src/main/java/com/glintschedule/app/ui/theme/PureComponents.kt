@@ -51,7 +51,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.glintschedule.app.data.prefs.LiquidGlassStyle
 import com.glintschedule.app.data.prefs.ThemePrefs
+import com.glintschedule.app.data.prefs.WindowEffectMode
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeStyle
 import dev.chrisbanes.haze.HazeTint
@@ -69,12 +71,20 @@ fun PureGlassBackdrop(
     modifier: Modifier = Modifier
 ) {
     val colors = LocalPureColors.current
+    val effect by ThemePrefs.windowEffect.collectAsState()
+    val alphaScale = when {
+        !enabled || effect == WindowEffectMode.NONE -> 0f
+        effect == WindowEffectMode.MICA -> 0.55f
+        effect == WindowEffectMode.MICA_ALT -> 1.2f
+        effect == WindowEffectMode.ACRYLIC -> 0.88f
+        else -> 1.0f
+    }
     Box(
         modifier = modifier
             .fillMaxSize()
             .background(colors.canvas)
     ) {
-        if (enabled) {
+        if (alphaScale > 0f) {
             val blurMod = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Modifier.blur(64.dp) else Modifier
             Box(modifier = Modifier.fillMaxSize().then(blurMod)) {
                 Box(
@@ -85,7 +95,7 @@ fun PureGlassBackdrop(
                         .background(
                             Brush.radialGradient(
                                 listOf(
-                                    Color(0xFF3B82F6).copy(alpha = if (colors.isDark) 0.22f else 0.16f),
+                                    Color(0xFF3B82F6).copy(alpha = ((if (colors.isDark) 0.22f else 0.16f) * alphaScale).coerceAtMost(0.45f)),
                                     Color.Transparent
                                 )
                             )
@@ -100,7 +110,8 @@ fun PureGlassBackdrop(
                         .background(
                             Brush.radialGradient(
                                 listOf(
-                                    Color(0xFF06B6D4).copy(alpha = if (colors.isDark) 0.18f else 0.14f),
+                                    (if (effect == WindowEffectMode.MICA_ALT) Color(0xFFA855F7) else Color(0xFF06B6D4))
+                                        .copy(alpha = ((if (colors.isDark) 0.18f else 0.14f) * alphaScale).coerceAtMost(0.42f)),
                                     Color.Transparent
                                 )
                             )
@@ -115,7 +126,7 @@ fun PureGlassBackdrop(
                         .background(
                             Brush.radialGradient(
                                 listOf(
-                                    Color(0xFF8B5CF6).copy(alpha = if (colors.isDark) 0.18f else 0.11f),
+                                    Color(0xFF8B5CF6).copy(alpha = ((if (colors.isDark) 0.18f else 0.11f) * alphaScale).coerceAtMost(0.40f)),
                                     Color.Transparent
                                 )
                             )
@@ -136,22 +147,31 @@ fun PureCard(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val colors = LocalPureColors.current
-    val glass by ThemePrefs.liquidGlass.collectAsState()
+    val effect by ThemePrefs.windowEffect.collectAsState()
+    val glassStyle by ThemePrefs.liquidGlassStyle.collectAsState()
+    val glass = effect != WindowEffectMode.NONE
     val shape = RoundedCornerShape(cornerRadius ?: colors.cardRadius)
 
-    val fill = backgroundColor ?: if (glass) {
-        if (colors.isDark) Color(0xFF171E2A).copy(alpha = 0.72f) else Color.White.copy(alpha = 0.76f)
-    } else colors.card
+    val fill = backgroundColor ?: when (effect) {
+        WindowEffectMode.NONE -> colors.card
+        WindowEffectMode.ACRYLIC -> if (colors.isDark) Color(0xFF171E2A).copy(alpha = 0.66f) else Color.White.copy(alpha = 0.70f)
+        WindowEffectMode.MICA -> if (colors.isDark) Color(0xFF191D26).copy(alpha = 0.86f) else Color(0xFFFCFDFF).copy(alpha = 0.88f)
+        WindowEffectMode.MICA_ALT -> if (colors.isDark) Color(0xFF1E1A2E).copy(alpha = 0.78f) else Color(0xFFF9F7FF).copy(alpha = 0.82f)
+        WindowEffectMode.LIQUID_GLASS -> {
+            val alpha = when (glassStyle) {
+                LiquidGlassStyle.CLEAR_DROPLET -> if (colors.isDark) 0.56f else 0.62f
+                LiquidGlassStyle.STANDARD_LIQUID -> if (colors.isDark) 0.72f else 0.76f
+                LiquidGlassStyle.FROSTED_JELLY -> if (colors.isDark) 0.82f else 0.86f
+                LiquidGlassStyle.PRISM_RAINBOW -> if (colors.isDark) 0.62f else 0.68f
+            }
+            if (colors.isDark) Color(0xFF171E2A).copy(alpha = alpha) else Color.White.copy(alpha = alpha)
+        }
+    }
 
     val borderStroke = when {
         borderColor != null -> BorderStroke(1.dp, borderColor)
-        glass -> BorderStroke(
-            width = 1.dp,
-            brush = Brush.linearGradient(
-                if (colors.isDark) listOf(Color.White.copy(alpha = 0.18f), Color.White.copy(alpha = 0.04f))
-                else listOf(Color.White.copy(alpha = 0.92f), colors.border.copy(alpha = 0.75f))
-            )
-        )
+        effect == WindowEffectMode.LIQUID_GLASS -> BorderStroke(width = 1.dp, brush = liquidGlassRimBrush(colors.isDark, glassStyle))
+        glass -> BorderStroke(width = 0.9.dp, brush = liquidGlassRimBrush(colors.isDark, LiquidGlassStyle.STANDARD_LIQUID))
         else -> BorderStroke(1.dp, colors.border)
     }
 
@@ -165,7 +185,10 @@ fun PureCard(
         shadowElevation = 0.dp,
         tonalElevation = 0.dp
     ) {
-        Column(content = content)
+        Column(
+            modifier = if (glass) Modifier.background(liquidGlassTopSheenBrush(colors.isDark)) else Modifier,
+            content = content
+        )
     }
 }
 
@@ -195,20 +218,35 @@ fun PureHeaderBar(
     actions: @Composable RowScope.() -> Unit = {}
 ) {
     val colors = LocalPureColors.current
-    val glass by ThemePrefs.liquidGlass.collectAsState()
+    val effect by ThemePrefs.windowEffect.collectAsState()
+    val glassStyle by ThemePrefs.liquidGlassStyle.collectAsState()
+    val glass = effect != WindowEffectMode.NONE
     val hazeState = LocalHazeState.current
+    val blurDp = when (effect) {
+        WindowEffectMode.ACRYLIC -> 22.dp
+        WindowEffectMode.MICA -> 14.dp
+        WindowEffectMode.MICA_ALT -> 18.dp
+        WindowEffectMode.LIQUID_GLASS -> glassStyle.blurDp.dp.coerceAtLeast(10.dp)
+        WindowEffectMode.NONE -> 0.dp
+    }
+    val tintColor = when (effect) {
+        WindowEffectMode.MICA_ALT -> if (colors.isDark) Color(0xFF1D1830).copy(alpha = 0.72f) else Color(0xFFF6F4FF).copy(alpha = 0.74f)
+        WindowEffectMode.MICA -> colors.canvas.copy(alpha = 0.84f)
+        WindowEffectMode.ACRYLIC -> colors.canvas.copy(alpha = 0.56f)
+        else -> colors.canvas.copy(alpha = 0.65f)
+    }
     val bgMod = if (glass && hazeState != null) {
         Modifier.hazeEffect(
             state = hazeState,
             style = HazeStyle(
                 backgroundColor = colors.canvas,
-                tint = HazeTint(colors.canvas.copy(alpha = 0.65f)),
-                blurRadius = 18.dp,
+                tint = HazeTint(tintColor),
+                blurRadius = blurDp,
                 noiseFactor = 0.03f
             )
         )
     } else {
-        Modifier.background(if (glass) colors.canvas.copy(alpha = 0.78f) else colors.canvas)
+        Modifier.background(if (glass) tintColor else colors.canvas)
     }
 
     Column(
@@ -279,17 +317,30 @@ fun PureIconActionButton(
 ) {
     val colors = LocalPureColors.current
     val glass by ThemePrefs.liquidGlass.collectAsState()
-    val bg = containerColor ?: if (glass) colors.card.copy(alpha = 0.72f) else colors.card
-    val rimBrush = Brush.linearGradient(
-        if (colors.isDark) listOf(Color.White.copy(alpha = 0.16f), Color.White.copy(alpha = 0.04f))
-        else listOf(Color.White.copy(alpha = 0.9f), colors.border)
-    )
+    val glassStyle by ThemePrefs.liquidGlassStyle.collectAsState()
+    val hazeState = LocalHazeState.current
+    val shape = RoundedCornerShape(11.dp)
+    val bg = containerColor ?: if (glass) colors.card.copy(alpha = if (colors.isDark) 0.56f else 0.68f) else colors.card
+    val rimBrush = if (glass) liquidGlassRimBrush(colors.isDark, glassStyle) else Brush.linearGradient(listOf(colors.border, colors.border))
+    val hazeMod = if (glass && hazeState != null && containerColor == null) {
+        Modifier.hazeEffect(
+            state = hazeState,
+            style = HazeStyle(
+                backgroundColor = colors.canvas,
+                tint = HazeTint(bg),
+                blurRadius = 14.dp,
+                noiseFactor = 0.02f
+            )
+        )
+    } else Modifier.background(bg)
+
     Box(
         modifier = Modifier
             .size(34.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .background(bg)
-            .border(1.dp, rimBrush, RoundedCornerShape(10.dp))
+            .clip(shape)
+            .then(hazeMod)
+            .then(if (glass) Modifier.background(liquidGlassTopSheenBrush(colors.isDark)) else Modifier)
+            .border(if (glass) 0.9.dp else 1.dp, rimBrush, shape)
             .clickable { onClick() },
         contentAlignment = Alignment.Center
     ) {
@@ -306,38 +357,76 @@ fun PureSegmentedControl(
 ) {
     val colors = LocalPureColors.current
     val glass by ThemePrefs.liquidGlass.collectAsState()
-    Row(
+    val glassStyle by ThemePrefs.liquidGlassStyle.collectAsState()
+    val count = items.size.coerceAtLeast(1)
+    val safeIndex = selectedIndex.coerceIn(0, count - 1)
+    val trackShape = RoundedCornerShape(13.dp)
+    val pillShape = RoundedCornerShape(10.dp)
+
+    BoxWithConstraints(
         modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
+            .fillMaxWidth()
+            .clip(trackShape)
             .background(
-                if (colors.isDark) colors.cardSubtle.copy(alpha = if (glass) 0.7f else 1f)
-                else Color(0xFFE7EDF5).copy(alpha = if (glass) 0.72f else 1f)
+                if (colors.isDark) colors.cardSubtle.copy(alpha = if (glass) 0.65f else 1f)
+                else Color(0xFFE7EDF5).copy(alpha = if (glass) 0.66f else 1f)
             )
-            .padding(3.dp),
-        horizontalArrangement = Arrangement.spacedBy(2.dp)
+            .then(
+                if (glass) Modifier.border(0.7.dp, liquidGlassRimBrush(colors.isDark, glassStyle), trackShape)
+                else Modifier
+            )
+            .padding(3.dp)
     ) {
-        items.forEachIndexed { idx, label ->
-            val selected = idx == selectedIndex
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .height(30.dp)
-                    .clip(RoundedCornerShape(9.dp))
-                    .background(if (selected) colors.card.copy(alpha = if (glass) 0.92f else 1f) else Color.Transparent)
-                    .then(
-                        if (selected) Modifier.border(0.6.dp, colors.border, RoundedCornerShape(9.dp))
-                        else Modifier
-                    )
-                    .clickable { onSelect(idx) },
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = label,
-                    fontSize = 12.sp,
-                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                    color = if (selected) colors.textPrimary else colors.textSecondary,
-                    maxLines = 1
+        val segWidth = maxWidth / count
+        val pillOffset by animateDpAsState(
+            targetValue = segWidth * safeIndex,
+            animationSpec = spring(dampingRatio = 0.78f, stiffness = 460f),
+            label = "segmented_glass_pill"
+        )
+        Box(
+            modifier = Modifier
+                .offset(x = pillOffset)
+                .width(segWidth)
+                .height(30.dp)
+                .clip(pillShape)
+                .background(
+                    if (glass) {
+                        if (colors.isDark) Color.White.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.88f)
+                    } else colors.card
                 )
+                .then(
+                    if (glass) Modifier.background(liquidGlassTopSheenBrush(colors.isDark))
+                    else Modifier
+                )
+                .border(
+                    width = 0.7.dp,
+                    brush = if (glass) liquidGlassRimBrush(colors.isDark, glassStyle)
+                    else Brush.linearGradient(listOf(colors.border, colors.border)),
+                    shape = pillShape
+                )
+        )
+        Row(modifier = Modifier.fillMaxWidth()) {
+            items.forEachIndexed { idx, label ->
+                val selected = idx == safeIndex
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(30.dp)
+                        .clip(pillShape)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) { onSelect(idx) },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = label,
+                        fontSize = 12.sp,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                        color = if (selected) colors.textPrimary else colors.textSecondary,
+                        maxLines = 1
+                    )
+                }
             }
         }
     }
@@ -453,20 +542,34 @@ fun PureSquircleFab(
     modifier: Modifier = Modifier
 ) {
     val colors = LocalPureColors.current
-    Box(
-        modifier = modifier
-            .size(48.dp)
-            .shadow(8.dp, RoundedCornerShape(16.dp), ambientColor = colors.accent.copy(alpha = 0.35f), spotColor = colors.accent.copy(alpha = 0.35f))
-            .clip(RoundedCornerShape(16.dp))
-            .background(
-                Brush.linearGradient(
-                    listOf(colors.accent, colors.accent.copy(alpha = 0.86f))
+    val glass by ThemePrefs.liquidGlass.collectAsState()
+    val shape = RoundedCornerShape(18.dp)
+    if (glass) {
+        LiquidGlassFabLens(
+            accentColor = colors.accent,
+            isDark = colors.isDark,
+            shape = shape,
+            onClick = onClick,
+            modifier = modifier.size(50.dp)
+        ) {
+            Icon(icon, contentDescription = contentDescription, tint = Color.White, modifier = Modifier.size(22.dp))
+        }
+    } else {
+        Box(
+            modifier = modifier
+                .size(48.dp)
+                .shadow(8.dp, RoundedCornerShape(16.dp), ambientColor = colors.accent.copy(alpha = 0.35f), spotColor = colors.accent.copy(alpha = 0.35f))
+                .clip(RoundedCornerShape(16.dp))
+                .background(
+                    Brush.linearGradient(
+                        listOf(colors.accent, colors.accent.copy(alpha = 0.86f))
+                    )
                 )
-            )
-            .border(1.dp, Color.White.copy(alpha = 0.38f), RoundedCornerShape(16.dp))
-            .clickable { onClick() },
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(icon, contentDescription = contentDescription, tint = Color.White, modifier = Modifier.size(22.dp))
+                .border(1.dp, Color.White.copy(alpha = 0.38f), RoundedCornerShape(16.dp))
+                .clickable { onClick() },
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(icon, contentDescription = contentDescription, tint = Color.White, modifier = Modifier.size(22.dp))
+        }
     }
 }

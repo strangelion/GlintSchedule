@@ -89,6 +89,7 @@ import com.glintschedule.app.ui.theme.LocalPureColors
 import com.glintschedule.app.ui.theme.PureBottomDock
 import com.glintschedule.app.ui.theme.PureDockItem
 import com.glintschedule.app.ui.theme.PureGlassBackdrop
+import com.glintschedule.app.util.AppShortcutHelper
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
 import kotlinx.coroutines.Dispatchers
@@ -103,7 +104,11 @@ private val bottomTabs = listOf(
 )
 
 @Composable
-fun GlintScheduleNavHost(viewModel: MainViewModel) {
+fun GlintScheduleNavHost(
+    viewModel: MainViewModel,
+    shortcutAction: String? = null,
+    onShortcutConsumed: () -> Unit = {}
+) {
     val context = LocalContext.current
     val colors = LocalPureColors.current
     val navController = rememberNavController()
@@ -111,6 +116,7 @@ fun GlintScheduleNavHost(viewModel: MainViewModel) {
     val scope = rememberCoroutineScope()
 
     var pendingImportPayload by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var forceTodayTrigger by remember { mutableStateOf(0) }
 
     LaunchedEffect(Unit) {
         viewModel.toastEvents.collect { msg ->
@@ -128,6 +134,35 @@ fun GlintScheduleNavHost(viewModel: MainViewModel) {
                 viewModel.importFromPortalResultJson(json, replace)
             }
         }
+    }
+
+    LaunchedEffect(shortcutAction) {
+        val action = shortcutAction ?: return@LaunchedEffect
+        when (action) {
+            AppShortcutHelper.ACTION_TODAY -> {
+                forceTodayTrigger++
+                navController.navigate("schedule") {
+                    popUpTo("schedule") { saveState = true }
+                    launchSingleTop = true
+                }
+            }
+            AppShortcutHelper.ACTION_ADD_COURSE -> {
+                navController.navigate("editor?courseId=-1&day=-1&sec=-1") { launchSingleTop = true }
+            }
+            AppShortcutHelper.ACTION_IMPORT -> {
+                portalLauncher.launch(Intent(context, PortalImportActivity::class.java))
+            }
+            AppShortcutHelper.ACTION_EXCEPTIONS -> {
+                navController.navigate("exceptions") { launchSingleTop = true }
+            }
+            AppShortcutHelper.ACTION_TASKS -> {
+                navController.navigate("tasks") {
+                    popUpTo("schedule") { saveState = true }
+                    launchSingleTop = true
+                }
+            }
+        }
+        onShortcutConsumed()
     }
 
     val importJsonLauncher = rememberLauncherForActivityResult(
@@ -274,6 +309,7 @@ fun GlintScheduleNavHost(viewModel: MainViewModel) {
                     composable("schedule") {
                         ScheduleScreen(
                             state = state,
+                            forceTodayTrigger = forceTodayTrigger,
                             onAddCourse = { day, sec ->
                                 navController.navigate("editor?courseId=-1&day=${day ?: -1}&sec=${sec ?: -1}")
                             },
@@ -408,8 +444,8 @@ fun GlintScheduleNavHost(viewModel: MainViewModel) {
                             state = state,
                             onSaveException = viewModel::saveException,
                             onDeleteException = viewModel::deleteException,
-                            onSaveDaySwap = viewModel::saveDaySwap,
-                            onDeleteDaySwap = viewModel::deleteDaySwap,
+                            onSaveDaySwaps = viewModel::saveDaySwaps,
+                            onDeleteDaySwaps = viewModel::deleteDaySwaps,
                             onBack = { navController.popBackStack() }
                         )
                     }

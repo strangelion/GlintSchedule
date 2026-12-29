@@ -35,7 +35,8 @@ data class ResolvedClassInstance(
     val postConfig: PostClassActionConfig,
     val badgeText: String? = null,
     val exceptionId: Long? = null,
-    val isNonCurrentWeek: Boolean = false
+    val isNonCurrentWeek: Boolean = false,
+    val isCustomClockTime: Boolean = false
 ) {
     val instanceKey: String
         get() = if (exceptionId != null) {
@@ -161,11 +162,25 @@ object ScheduleCalculator {
 
             val linkedCws = exc.courseId?.let { courseMap[it] }
             val linkedSession = linkedCws?.sessions?.firstOrNull { it.id == exc.sessionId }
-            val startSec = exc.targetStartSection ?: linkedSession?.startSection ?: 1
-            val endSec = (exc.targetEndSection ?: linkedSession?.endSection ?: startSec).coerceAtLeast(startSec)
+            val hasCustomClock = exc.targetStartMinuteOfDay != null && exc.targetEndMinuteOfDay != null
+            val (startSec, endSec) = when {
+                exc.targetStartSection != null -> {
+                    val s = exc.targetStartSection
+                    s to (exc.targetEndSection ?: s).coerceAtLeast(s)
+                }
+                hasCustomClock -> inferSectionsForMinutes(
+                    sectionTimes,
+                    exc.targetStartMinuteOfDay!!,
+                    exc.targetEndMinuteOfDay!!
+                )
+                else -> {
+                    val s = linkedSession?.startSection ?: 1
+                    s to (linkedSession?.endSection ?: s).coerceAtLeast(s)
+                }
+            }
 
-            val (startTime, endTime) = if (exc.targetStartMinuteOfDay != null && exc.targetEndMinuteOfDay != null) {
-                minuteToTime(exc.targetStartMinuteOfDay) to minuteToTime(exc.targetEndMinuteOfDay)
+            val (startTime, endTime) = if (hasCustomClock) {
+                minuteToTime(exc.targetStartMinuteOfDay!!) to minuteToTime(exc.targetEndMinuteOfDay!!)
             } else {
                 resolveTimesForSections(timeMap, startSec, endSec)
             }
@@ -223,7 +238,8 @@ object ScheduleCalculator {
                     preConfig = preConfig,
                     postConfig = postConfig,
                     badgeText = badge,
-                    exceptionId = exc.id
+                    exceptionId = exc.id,
+                    isCustomClockTime = hasCustomClock
                 )
             )
         }
@@ -439,6 +455,24 @@ object ScheduleCalculator {
         )
 
         return events.sortedBy { it.triggerAtMillis }.take(maxEvents)
+    }
+
+    private fun inferSectionsForMinutes(
+        sectionTimes: List<SectionTimeEntity>,
+        startMin: Int,
+        endMin: Int
+    ): Pair<Int, Int> {
+        val sorted = sectionTimes.sortedBy { it.sectionNumber }
+        if (sorted.isEmpty()) return 1 to 2
+        val overlapping = sorted.filter { it.endMinuteOfDay > startMin && it.startMinuteOfDay < endMin }
+        if (overlapping.isNotEmpty()) {
+            return overlapping.first().sectionNumber to overlapping.last().sectionNumber
+        }
+        // Fallback for break/lunch exams: snap to the nearest single section midpoint
+        val mid = (startMin + endMin) / 2
+        val nearest = sorted.minByOrNull { kotlin.math.abs((it.startMinuteOfDay + it.endMinuteOfDay) / 2 - mid) }
+            ?: sorted.first()
+        return nearest.sectionNumber to nearest.sectionNumber
     }
 
     private fun resolveTimesForSections(

@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import com.glintschedule.app.MainActivity
 import com.glintschedule.app.R
+import com.glintschedule.app.util.AppShortcutHelper
 
 object WidgetUpdater {
 
@@ -66,5 +67,7 @@ object WidgetUpdater {
                 }
             )
         }
+
+        AppShortcutHelper.refreshDynamicShortcuts(context)
     }
 }

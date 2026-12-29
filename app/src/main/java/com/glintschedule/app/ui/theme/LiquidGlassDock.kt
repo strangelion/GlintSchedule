@@ -34,6 +34,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -65,6 +66,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.glintschedule.app.data.prefs.LiquidGlassStyle
+import com.glintschedule.app.data.prefs.ThemePrefs
+import com.glintschedule.app.data.prefs.WindowEffectMode
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeStyle
 import dev.chrisbanes.haze.HazeTint
@@ -75,10 +79,182 @@ import kotlin.math.roundToInt
 val LocalBackdropLayer = compositionLocalOf<GraphicsLayer?> { null }
 val LocalDockVisible = compositionLocalOf { true }
 
+/** Shared diagonal Fresnel / prism rim highlight used across Liquid Glass cards, pills, FABs & dialogs. */
+fun liquidGlassRimBrush(
+    isDark: Boolean,
+    style: LiquidGlassStyle = LiquidGlassStyle.STANDARD_LIQUID
+): Brush = when (style) {
+    LiquidGlassStyle.PRISM_RAINBOW -> Brush.linearGradient(
+        listOf(
+            Color(0xFF38BDF8).copy(alpha = if (isDark) 0.72f else 0.75f),
+            Color(0xFFE879F9).copy(alpha = if (isDark) 0.62f else 0.58f),
+            Color(0xFFFBBF24).copy(alpha = if (isDark) 0.68f else 0.66f),
+            Color(0xFF60A5FA).copy(alpha = if (isDark) 0.72f else 0.72f)
+        )
+    )
+    LiquidGlassStyle.CLEAR_DROPLET -> Brush.linearGradient(
+        if (isDark) listOf(
+            Color.White.copy(alpha = 0.42f),
+            Color.White.copy(alpha = 0.08f),
+            Color.White.copy(alpha = 0.28f)
+        ) else listOf(
+            Color.White.copy(alpha = 0.98f),
+            Color.White.copy(alpha = 0.42f),
+            Color(0xFF93C5FD).copy(alpha = 0.62f)
+        )
+    )
+    LiquidGlassStyle.FROSTED_JELLY -> Brush.linearGradient(
+        if (isDark) listOf(
+            Color.White.copy(alpha = 0.16f),
+            Color.White.copy(alpha = 0.06f)
+        ) else listOf(
+            Color.White.copy(alpha = 0.76f),
+            Color(0xFFD0DAE8).copy(alpha = 0.50f)
+        )
+    )
+    LiquidGlassStyle.STANDARD_LIQUID -> Brush.linearGradient(
+        if (isDark) listOf(
+            Color.White.copy(alpha = 0.28f),
+            Color.White.copy(alpha = 0.05f),
+            Color.White.copy(alpha = 0.16f)
+        ) else listOf(
+            Color.White.copy(alpha = 0.94f),
+            Color.White.copy(alpha = 0.34f),
+            Color(0xFFB5C7DF).copy(alpha = 0.56f)
+        )
+    )
+}
+
+/** Delicate top-edge dome sheen brush adding subtle glass thickness without reducing contrast. */
+fun liquidGlassTopSheenBrush(isDark: Boolean): Brush = Brush.verticalGradient(
+    if (isDark) listOf(
+        Color.White.copy(alpha = 0.08f),
+        Color.Transparent
+    ) else listOf(
+        Color.White.copy(alpha = 0.42f),
+        Color.Transparent
+    )
+)
+
+/**
+ * Refractive Liquid Glass squircle FAB surface that samples the live backdrop on API 33+
+ * and gracefully falls back to Haze blur + crystal accent gradient on older Android versions.
+ */
+@Composable
+fun LiquidGlassFabLens(
+    accentColor: Color,
+    isDark: Boolean,
+    shape: RoundedCornerShape,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit
+) {
+    val backdropLayer = LocalBackdropLayer.current
+    val hazeState = LocalHazeState.current
+    val glassStyle by ThemePrefs.liquidGlassStyle.collectAsState()
+    val density = LocalDensity.current
+    var bounds by remember { mutableStateOf(Rect.Zero) }
+    val blurPx = with(density) { glassStyle.blurDp.dp.toPx() }
+    val rimBrush = remember(isDark, glassStyle) {
+        if (glassStyle == LiquidGlassStyle.PRISM_RAINBOW) liquidGlassRimBrush(isDark, glassStyle)
+        else Brush.linearGradient(
+            if (isDark) listOf(
+                Color.White.copy(alpha = 0.52f),
+                Color.White.copy(alpha = 0.14f),
+                accentColor.copy(alpha = 0.45f)
+            ) else listOf(
+                Color.White.copy(alpha = 0.92f),
+                Color.White.copy(alpha = 0.36f),
+                Color.White.copy(alpha = 0.68f)
+            )
+        )
+    }
+
+    Box(
+        modifier = modifier
+            .shadow(
+                elevation = 12.dp,
+                shape = shape,
+                ambientColor = accentColor.copy(alpha = if (isDark) 0.50f else 0.36f),
+                spotColor = accentColor.copy(alpha = if (isDark) 0.50f else 0.36f)
+            )
+            .clip(shape)
+            .onGloballyPositioned { bounds = it.boundsInRoot() }
+            .clickable { onClick() },
+        contentAlignment = Alignment.Center
+    ) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && backdropLayer != null) {
+            Canvas(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        renderEffect = RenderEffect.createBlurEffect(
+                            blurPx, blurPx, Shader.TileMode.CLAMP
+                        ).asComposeRenderEffect()
+                    }
+            ) {
+                if (bounds.width > 0f && bounds.height > 0f &&
+                    backdropLayer.size.width > 0 && backdropLayer.size.height > 0
+                ) {
+                    translate(left = -bounds.left, top = -bounds.top) {
+                        drawLayer(backdropLayer)
+                    }
+                }
+            }
+        } else if (hazeState != null) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .hazeEffect(
+                        state = hazeState,
+                        style = HazeStyle(
+                            backgroundColor = accentColor,
+                            tint = HazeTint(accentColor.copy(alpha = 0.62f)),
+                            blurRadius = 16.dp,
+                            noiseFactor = 0.03f
+                        )
+                    )
+            )
+        }
+
+        // Translucent crystal accent tint + top specular dome
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.linearGradient(
+                        listOf(
+                            accentColor.copy(alpha = if (isDark) 0.72f else 0.78f),
+                            accentColor.copy(alpha = if (isDark) 0.56f else 0.64f)
+                        )
+                    )
+                )
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            Color.White.copy(alpha = 0.34f),
+                            Color.Transparent
+                        )
+                    )
+                )
+                .border(1.1.dp, rimBrush, shape)
+        )
+        content()
+    }
+}
+
 private const val CAPSULE_GLASS_AGSL = """
 uniform shader content;
 uniform float2 resolution;
 uniform float isDark;
+uniform float refractMul;
+uniform float dispMul;
+uniform float tintMix;
+uniform float sheenMul;
 
 float sdRoundedBox(float2 p, float2 b, float r) {
     float2 q = abs(p) - b + float2(r);
@@ -106,8 +282,8 @@ half4 main(float2 fragCoord) {
     float curve = pow(max(edgeT, 0.0), 2.0);
     float2 n = safeNormal(p, halfSize, radius);
 
-    float refractPx = curve * 14.0;
-    float dispPx = curve * 2.2;
+    float refractPx = curve * 14.0 * refractMul;
+    float dispPx = curve * 2.2 * dispMul;
     float2 minC = float2(1.0);
     float2 maxC = max(safeRes - float2(1.0), float2(1.0));
 
@@ -122,8 +298,7 @@ half4 main(float2 fragCoord) {
     half3 refracted = half3(r, g, b);
 
     half3 tintColor = isDark > 0.5 ? half3(0.08, 0.11, 0.16) : half3(0.985, 0.992, 1.0);
-    half tintMix = isDark > 0.5 ? 0.46 : 0.40;
-    half3 color = mix(refracted, tintColor, tintMix);
+    half3 color = mix(refracted, tintColor, half(clamp(tintMix, 0.0, 0.9)));
 
     float2 lightDir = normalize(float2(-0.62, -0.78));
     float rim = smoothstep(-2.6, 0.0, dist);
@@ -131,7 +306,7 @@ half4 main(float2 fragCoord) {
     float fBot = pow(max(dot(n, -lightDir), 0.0), 3.0);
     float sheen = pow(max(edgeT, 0.0), 4.0) * (0.14 + 0.26 * fTop + 0.16 * fBot);
     half3 specColor = isDark > 0.5 ? half3(0.75, 0.86, 1.0) : half3(1.0, 1.0, 1.0);
-    color = color + specColor * half(sheen + rim * (isDark > 0.5 ? 0.18 : 0.34));
+    color = color + specColor * half((sheen + rim * (isDark > 0.5 ? 0.18 : 0.34)) * sheenMul);
 
     return half4(clamp(color, half3(0.0), half3(1.0)), 1.0);
 }
@@ -220,7 +395,9 @@ fun LiquidGlassBottomDock(
     hazeState: HazeState? = LocalHazeState.current,
     backdropLayer: GraphicsLayer? = LocalBackdropLayer.current
 ) {
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && backdropLayer != null) {
+    val windowEffect by ThemePrefs.windowEffect.collectAsState()
+    val glassStyle by ThemePrefs.liquidGlassStyle.collectAsState()
+    if (windowEffect == WindowEffectMode.LIQUID_GLASS && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && backdropLayer != null) {
         val shadersAvailable = remember {
             runCatching {
                 RuntimeShader(CAPSULE_GLASS_AGSL)
@@ -234,6 +411,7 @@ fun LiquidGlassBottomDock(
                 selectedRoute = selectedRoute,
                 onSelect = onSelect,
                 backdropLayer = backdropLayer,
+                glassStyle = glassStyle,
                 modifier = modifier
             )
             return
@@ -245,6 +423,8 @@ fun LiquidGlassBottomDock(
         selectedRoute = selectedRoute,
         onSelect = onSelect,
         hazeState = hazeState,
+        windowEffect = windowEffect,
+        glassStyle = glassStyle,
         modifier = modifier
     )
 }
@@ -256,6 +436,7 @@ private fun AgslLiquidGlassDock(
     selectedRoute: String?,
     onSelect: (String) -> Unit,
     backdropLayer: GraphicsLayer,
+    glassStyle: LiquidGlassStyle,
     modifier: Modifier = Modifier
 ) {
     val colors = LocalPureColors.current
@@ -279,20 +460,10 @@ private fun AgslLiquidGlassDock(
     val outerHeightDp = 80.dp
     val capsuleSidePadPx = with(density) { capsuleSidePadDp.toPx() }
     val capsuleTopOffsetPx = with(density) { ((outerHeightDp - capsuleHeightDp) / 2).toPx() }
-    val capsuleBlurPx = with(density) { 10.dp.toPx() }
+    val capsuleBlurPx = with(density) { glassStyle.blurDp.dp.toPx() }
 
     val capsuleShape = RoundedCornerShape(32.dp)
-    val capsuleRimBrush = Brush.linearGradient(
-        if (colors.isDark) listOf(
-            Color.White.copy(alpha = 0.28f),
-            Color.White.copy(alpha = 0.06f),
-            Color.White.copy(alpha = 0.18f)
-        ) else listOf(
-            Color.White.copy(alpha = 0.92f),
-            Color.White.copy(alpha = 0.36f),
-            Color(0xFFB5C7DF).copy(alpha = 0.56f)
-        )
-    )
+    val capsuleRimBrush = remember(colors.isDark, glassStyle) { liquidGlassRimBrush(colors.isDark, glassStyle) }
 
     Box(
         modifier = modifier
@@ -444,6 +615,10 @@ private fun AgslLiquidGlassDock(
                                 val h = size.height.coerceAtLeast(2f)
                                 capsuleShader.setFloatUniform("resolution", w, h)
                                 capsuleShader.setFloatUniform("isDark", isDarkFloat)
+                                capsuleShader.setFloatUniform("refractMul", glassStyle.refractMul)
+                                capsuleShader.setFloatUniform("dispMul", glassStyle.dispMul)
+                                capsuleShader.setFloatUniform("tintMix", if (colors.isDark) glassStyle.tintDark else glassStyle.tintLight)
+                                capsuleShader.setFloatUniform("sheenMul", glassStyle.sheenMul)
                                 val blurFx = RenderEffect.createBlurEffect(
                                     capsuleBlurPx,
                                     capsuleBlurPx,
@@ -574,40 +749,36 @@ private fun HazeFallbackCapsuleDock(
     selectedRoute: String?,
     onSelect: (String) -> Unit,
     hazeState: HazeState?,
+    windowEffect: WindowEffectMode = WindowEffectMode.ACRYLIC,
+    glassStyle: LiquidGlassStyle = LiquidGlassStyle.STANDARD_LIQUID,
     modifier: Modifier = Modifier
 ) {
     val colors = LocalPureColors.current
     val capsuleShape = RoundedCornerShape(32.dp)
-    val rimBrush = Brush.linearGradient(
-        if (colors.isDark) listOf(
-            Color.White.copy(alpha = 0.34f),
-            Color.White.copy(alpha = 0.08f),
-            Color.White.copy(alpha = 0.22f)
-        ) else listOf(
-            Color.White.copy(alpha = 0.98f),
-            Color.White.copy(alpha = 0.45f),
-            Color(0xFFB8C9E0).copy(alpha = 0.65f)
-        )
-    )
+    val rimBrush = liquidGlassRimBrush(colors.isDark, glassStyle)
     val selectedIndex = items.indexOfFirst { it.route == selectedRoute }.coerceAtLeast(0)
+    val (blurDp, tintAlpha) = when (windowEffect) {
+        WindowEffectMode.ACRYLIC -> 24.dp to (if (colors.isDark) 0.54f else 0.58f)
+        WindowEffectMode.MICA -> 18.dp to (if (colors.isDark) 0.84f else 0.86f)
+        WindowEffectMode.MICA_ALT -> 22.dp to (if (colors.isDark) 0.74f else 0.78f)
+        else -> glassStyle.blurDp.dp to (if (colors.isDark) glassStyle.tintDark else glassStyle.tintLight)
+    }
+    val tintBase = when (windowEffect) {
+        WindowEffectMode.MICA_ALT -> if (colors.isDark) Color(0xFF1D1830) else Color(0xFFEFF0FA)
+        else -> if (colors.isDark) Color(0xFF161E2B) else Color.White
+    }
     val blurMod = if (hazeState != null) {
         Modifier.hazeEffect(
             state = hazeState,
             style = HazeStyle(
                 backgroundColor = if (colors.isDark) Color(0xFF0E131B) else Color(0xFFF6F9FD),
-                tint = HazeTint(
-                    if (colors.isDark) Color(0xFF161E2B).copy(alpha = 0.56f)
-                    else Color.White.copy(alpha = 0.58f)
-                ),
-                blurRadius = 24.dp,
-                noiseFactor = 0.04f
+                tint = HazeTint(tintBase.copy(alpha = tintAlpha)),
+                blurRadius = blurDp,
+                noiseFactor = if (windowEffect == WindowEffectMode.ACRYLIC) 0.05f else 0.03f
             )
         )
     } else {
-        Modifier.background(
-            if (colors.isDark) Color(0xFF151C28).copy(alpha = 0.80f)
-            else Color.White.copy(alpha = 0.78f)
-        )
+        Modifier.background(tintBase.copy(alpha = tintAlpha.coerceAtLeast(0.76f)))
     }
 
     Box(

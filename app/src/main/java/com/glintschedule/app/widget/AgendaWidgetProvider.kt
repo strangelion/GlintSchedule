@@ -44,26 +44,26 @@ class AgendaWidgetProvider : AppWidgetProvider() {
         val app = context.applicationContext as? GlintScheduleApp
 
         val payload = runCatching {
-            if (app == null) Triple(1, emptyList(), emptyList())
+            if (app == null) Triple("第1周", emptyList(), emptyList())
             else runBlocking {
                 val cfg = app.container.repository.getSemesterConfig()
                 val courses = app.container.repository.getAllCoursesWithSessions()
                 val times = app.container.repository.getSectionTimes()
                 val exceptions = app.container.repository.getExceptions()
                 val daySwaps = app.container.repository.getDaySwaps()
-                val week = WeekMaskUtils.currentWeekNumber(cfg.startDateEpochDay, today)
+                val statusLabel = WeekMaskUtils.formatSemesterStatus(cfg.startDateEpochDay, cfg.totalWeeks, today)
                 val todayList = ScheduleCalculator.getClassesForDate(today, cfg, courses, times, exceptions, daySwaps)
                 val tmrList = ScheduleCalculator.getClassesForDate(tomorrow, cfg, courses, times, exceptions, daySwaps)
-                Triple(week, todayList, tmrList)
+                Triple(statusLabel, todayList, tmrList)
             }
-        }.getOrElse { Triple(1, emptyList(), emptyList()) }
+        }.getOrElse { Triple("第1周", emptyList(), emptyList()) }
 
-        val (week, todayList, tmrList) = payload
+        val (statusLabel, todayList, tmrList) = payload
         val dateStr = today.format(DateTimeFormatter.ofPattern("M月d日"))
 
         for (id in appWidgetIds) {
             val rv = RemoteViews(context.packageName, R.layout.widget_agenda)
-            rv.setTextViewText(R.id.tv_agenda_subtitle, "第${week}周 · $dateStr ${WeekMaskUtils.dayOfWeekLabel(today.dayOfWeek.value)}")
+            rv.setTextViewText(R.id.tv_agenda_subtitle, "$statusLabel · $dateStr ${WeekMaskUtils.dayOfWeekLabel(today.dayOfWeek.value)}")
 
             if (todayList.isEmpty()) {
                 rv.setViewVisibility(R.id.tv_agenda_today_empty, View.VISIBLE)

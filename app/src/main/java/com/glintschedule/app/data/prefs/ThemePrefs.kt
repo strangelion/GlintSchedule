@@ -50,10 +50,36 @@ enum class MotionPreset(val label: String, val desc: String) {
     REDUCED("简约无动效", "关闭过渡动画更省电")
 }
 
+enum class WindowEffectMode(val label: String) {
+    NONE("无"),
+    ACRYLIC("亚克力"),
+    MICA("Mica"),
+    MICA_ALT("Mica Alt"),
+    LIQUID_GLASS("液态玻璃")
+}
+
+enum class LiquidGlassStyle(
+    val label: String,
+    val desc: String,
+    val blurDp: Float,
+    val refractMul: Float,
+    val dispMul: Float,
+    val tintLight: Float,
+    val tintDark: Float,
+    val sheenMul: Float
+) {
+    CLEAR_DROPLET("清透水滴", "低雾高透 · 强透镜折射", 3f, 1.30f, 0.95f, 0.16f, 0.22f, 1.15f),
+    STANDARD_LIQUID("标准液态", "原生透镜折射 · 均衡通透", 10f, 1.00f, 1.00f, 0.38f, 0.44f, 1.00f),
+    FROSTED_JELLY("柔雾凝脂", "重度柔焦磨砂 · 温润柔和", 20f, 0.55f, 0.40f, 0.58f, 0.62f, 0.72f),
+    PRISM_RAINBOW("流光棱镜", "高色散棱镜边缘 · 璀璨折射", 4.5f, 1.48f, 2.75f, 0.20f, 0.26f, 1.48f)
+}
+
 object ThemePrefs {
     private const val PREFS_NAME = "ui_theme_prefs"
     private const val KEY_MODE = "theme_mode"
     private const val KEY_LIQUID_GLASS = "liquid_glass"
+    private const val KEY_WINDOW_EFFECT = "window_effect_mode"
+    private const val KEY_LIQUID_GLASS_STYLE = "liquid_glass_style"
     private const val KEY_ISLAND_MODE = "island_mode"
     private const val KEY_AUTO_HIDE_DOCK = "auto_hide_dock"
     private const val KEY_SYSTEM_STYLE = "system_ui_style"
@@ -90,6 +116,12 @@ object ThemePrefs {
 
     private val _liquidGlass = MutableStateFlow(true)
     val liquidGlass: StateFlow<Boolean> = _liquidGlass.asStateFlow()
+
+    private val _windowEffect = MutableStateFlow(WindowEffectMode.LIQUID_GLASS)
+    val windowEffect: StateFlow<WindowEffectMode> = _windowEffect.asStateFlow()
+
+    private val _liquidGlassStyle = MutableStateFlow(LiquidGlassStyle.STANDARD_LIQUID)
+    val liquidGlassStyle: StateFlow<LiquidGlassStyle> = _liquidGlassStyle.asStateFlow()
 
     private val _islandMode = MutableStateFlow(IslandMode.AUTO)
     val islandMode: StateFlow<IslandMode> = _islandMode.asStateFlow()
@@ -171,7 +203,16 @@ object ThemePrefs {
         val rawMode = prefs.getString(KEY_MODE, AppThemeMode.SYSTEM.name)
         _mode.value = runCatching { AppThemeMode.valueOf(rawMode ?: AppThemeMode.SYSTEM.name) }
             .getOrDefault(AppThemeMode.SYSTEM)
-        _liquidGlass.value = prefs.getBoolean(KEY_LIQUID_GLASS, true)
+        val legacyGlass = prefs.getBoolean(KEY_LIQUID_GLASS, true)
+        val rawEffect = prefs.getString(KEY_WINDOW_EFFECT, null)
+        val parsedEffect = rawEffect?.let { runCatching { WindowEffectMode.valueOf(it) }.getOrNull() }
+            ?: if (legacyGlass) WindowEffectMode.LIQUID_GLASS else WindowEffectMode.NONE
+        _windowEffect.value = parsedEffect
+        _liquidGlass.value = parsedEffect != WindowEffectMode.NONE
+        val rawGlassStyle = prefs.getString(KEY_LIQUID_GLASS_STYLE, LiquidGlassStyle.STANDARD_LIQUID.name)
+        _liquidGlassStyle.value = runCatching {
+            LiquidGlassStyle.valueOf(rawGlassStyle ?: LiquidGlassStyle.STANDARD_LIQUID.name)
+        }.getOrDefault(LiquidGlassStyle.STANDARD_LIQUID)
         val rawIsland = prefs.getString(KEY_ISLAND_MODE, IslandMode.AUTO.name)
         _islandMode.value = runCatching { IslandMode.valueOf(rawIsland ?: IslandMode.AUTO.name) }
             .getOrDefault(IslandMode.AUTO)
@@ -226,8 +267,21 @@ object ThemePrefs {
     }
 
     fun setLiquidGlass(context: Context, enabled: Boolean) {
-        _liquidGlass.value = enabled
-        prefs(context).edit().putBoolean(KEY_LIQUID_GLASS, enabled).apply()
+        setWindowEffect(context, if (enabled) WindowEffectMode.LIQUID_GLASS else WindowEffectMode.NONE)
+    }
+
+    fun setWindowEffect(context: Context, mode: WindowEffectMode) {
+        _windowEffect.value = mode
+        _liquidGlass.value = mode != WindowEffectMode.NONE
+        prefs(context).edit()
+            .putString(KEY_WINDOW_EFFECT, mode.name)
+            .putBoolean(KEY_LIQUID_GLASS, mode != WindowEffectMode.NONE)
+            .apply()
+    }
+
+    fun setLiquidGlassStyle(context: Context, style: LiquidGlassStyle) {
+        _liquidGlassStyle.value = style
+        prefs(context).edit().putString(KEY_LIQUID_GLASS_STYLE, style.name).apply()
     }
 
     fun setIslandMode(context: Context, mode: IslandMode) {

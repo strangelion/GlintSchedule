@@ -209,4 +209,54 @@ class ScheduleCalculatorTest {
         assertTrue(wedList.first().isNonCurrentWeek)
         assertEquals("非本周", wedList.first().badgeText)
     }
+
+    @Test
+    fun multiDayHolidayRangeSuppressesAllDays() {
+        val swaps = (0L..4L).map { offset ->
+            DaySwapEntity(
+                dateEpochDay = monday.plusDays(offset).toEpochDay(),
+                mode = DaySwapMode.HOLIDAY.name,
+                label = "国庆连休"
+            )
+        }
+        for (offset in 0L..4L) {
+            val dayClasses = ScheduleCalculator.getClassesForDate(
+                monday.plusDays(offset), semester, listOf(math, physics), times, emptyList(), swaps
+            )
+            assertTrue("Expected empty classes on holiday day +$offset", dayClasses.isEmpty())
+        }
+        // Following Monday resumes regular schedule
+        val nextMonClasses = ScheduleCalculator.getClassesForDate(
+            monday.plusDays(7), semester, listOf(math, physics), times, emptyList(), swaps
+        )
+        assertEquals(2, nextMonClasses.size)
+    }
+
+    @Test
+    fun exactClockTimeExamResolvesExactTimeAndInfersGridSections() {
+        val tuesday = monday.plusDays(1)
+        val exam = CourseExceptionEntity(
+            id = 205,
+            type = CourseExceptionType.EXAM.name,
+            targetDateEpochDay = tuesday.toEpochDay(),
+            targetStartSection = null,
+            targetEndSection = null,
+            targetStartMinuteOfDay = 14 * 60 + 30,
+            targetEndMinuteOfDay = 16 * 60 + 30,
+            titleOverride = "离散数学期末",
+            locationOverride = "教七-201"
+        )
+        val classes = ScheduleCalculator.getClassesForDate(
+            tuesday, semester, listOf(math), times, listOf(exam)
+        )
+        assertEquals(1, classes.size)
+        val inst = classes.first()
+        assertTrue(inst.isCustomClockTime)
+        assertEquals("考试", inst.badgeText)
+        assertEquals(LocalDateTime.of(tuesday, java.time.LocalTime.of(14, 30)), inst.startDateTime)
+        assertEquals(LocalDateTime.of(tuesday, java.time.LocalTime.of(16, 30)), inst.endDateTime)
+        // Must infer afternoon sections (5..7), not default section 1
+        assertEquals(5, inst.session.startSection)
+        assertEquals(7, inst.session.endSection)
+    }
 }

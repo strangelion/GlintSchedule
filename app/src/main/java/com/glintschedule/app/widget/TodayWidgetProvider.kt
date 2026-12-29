@@ -32,14 +32,14 @@ class TodayWidgetProvider : AppWidgetProvider() {
     private fun updateWidget(context: Context, manager: AppWidgetManager, appWidgetId: Int) {
         val views = RemoteViews(context.packageName, R.layout.widget_today)
         val today = LocalDate.now()
-        val week = runCatching {
+        val statusLabel = runCatching {
             val app = context.applicationContext as GlintScheduleApp
             val cfg = runBlocking { app.container.repository.getSemesterConfig() }
-            WeekMaskUtils.currentWeekNumber(cfg.startDateEpochDay, today)
-        }.getOrDefault(1)
+            WeekMaskUtils.formatSemesterStatus(cfg.startDateEpochDay, cfg.totalWeeks, today)
+        }.getOrDefault("第1周")
 
         val dateStr = today.format(DateTimeFormatter.ofPattern("M月d日"))
-        views.setTextViewText(R.id.tv_today_subtitle, "第${week}周 · $dateStr ${WeekMaskUtils.dayOfWeekLabel(today.dayOfWeek.value)}")
+        views.setTextViewText(R.id.tv_today_subtitle, "$statusLabel · $dateStr ${WeekMaskUtils.dayOfWeekLabel(today.dayOfWeek.value)}")
 
         val openAppIntent = WidgetUpdater.openAppPendingIntent(context, 200 + appWidgetId)
         views.setOnClickPendingIntent(R.id.widget_today_root, openAppIntent)

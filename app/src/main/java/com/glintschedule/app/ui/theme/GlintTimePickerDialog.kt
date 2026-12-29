@@ -18,6 +18,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -32,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.glintschedule.app.data.prefs.ThemePrefs
 
 /**
  * Custom GlintSchedule-styled Compose time picker replacing native android.app.TimePickerDialog.
@@ -48,6 +50,8 @@ fun GlintTimePickerDialog(
     onConfirm: (hour: Int, minute: Int) -> Unit
 ) {
     val colors = LocalPureColors.current
+    val glass by ThemePrefs.liquidGlass.collectAsState()
+    val glassStyle by ThemePrefs.liquidGlassStyle.collectAsState()
     var hour by remember(initialHour) { mutableIntStateOf(initialHour.coerceIn(0, 23)) }
     var minute by remember(initialMinute) { mutableIntStateOf(initialMinute.coerceIn(0, 59)) }
     var editingHour by remember { mutableStateOf(true) }
@@ -61,12 +65,17 @@ fun GlintTimePickerDialog(
                 .fillMaxWidth()
                 .padding(horizontal = 24.dp),
             shape = RoundedCornerShape(24.dp),
-            color = colors.card,
-            border = BorderStroke(1.dp, colors.border),
+            color = if (glass) colors.card.copy(alpha = if (colors.isDark) 0.90f else 0.94f) else colors.card,
+            border = if (glass) BorderStroke(1.1.dp, liquidGlassRimBrush(colors.isDark, glassStyle))
+                else BorderStroke(1.dp, colors.border),
             tonalElevation = 0.dp,
-            shadowElevation = 12.dp
+            shadowElevation = 14.dp
         ) {
-            Column(modifier = Modifier.padding(18.dp)) {
+            Column(
+                modifier = Modifier
+                    .then(if (glass) Modifier.background(liquidGlassTopSheenBrush(colors.isDark)) else Modifier)
+                    .padding(18.dp)
+            ) {
                 Text(
                     text = title,
                     fontSize = 13.sp,

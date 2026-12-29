@@ -36,16 +36,24 @@ class WeekWidgetProvider : AppWidgetProvider() {
                 val exceptions = app.container.repository.getExceptions()
                 val daySwaps = app.container.repository.getDaySwaps()
                 val week = WeekMaskUtils.currentWeekNumber(cfg.startDateEpochDay, today)
-                week to ScheduleCalculator.getClassesForWeek(week, cfg, courses, times, exceptions, daySwaps)
+                val displayWeek = week.coerceIn(1, cfg.totalWeeks.coerceAtLeast(1))
+                val header = if (week < 1) {
+                    "未开学 · 第1周预览"
+                } else if (week > cfg.totalWeeks) {
+                    "已结课 · 假期中"
+                } else {
+                    "第${week}周 · 琉课"
+                }
+                header to ScheduleCalculator.getClassesForWeek(displayWeek, cfg, courses, times, exceptions, daySwaps)
             }
         }.getOrNull()
 
         for (id in appWidgetIds) {
             val rv = RemoteViews(context.packageName, R.layout.widget_week)
-            val week = data?.first ?: 1
+            val header = data?.first ?: "本周课表 · 琉课"
             val weekMap = data?.second.orEmpty()
             val totalClasses = weekMap.values.sumOf { it.size }
-            rv.setTextViewText(R.id.tv_week_header, "第${week}周 · 琉课")
+            rv.setTextViewText(R.id.tv_week_header, header)
             rv.setTextViewText(R.id.tv_week_summary, "共 ${totalClasses} 节")
 
             for (day in 1..7) {

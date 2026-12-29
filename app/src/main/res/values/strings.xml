@@ -17,4 +17,12 @@
     <string name="channel_post_class_desc">下课后状态恢复提示与快速记录作业</string>
     <string name="channel_ongoing_status_name">当前/下节课程倒计时</string>
     <string name="channel_ongoing_status_desc">通知栏静默显示课程倒计时与教室</string>
+    <string name="shortcut_today_short">今日日程</string>
+    <string name="shortcut_today_long">查看今日课程安排</string>
+    <string name="shortcut_add_short">添加课程</string>
+    <string name="shortcut_add_long">手动添加一门新课程</string>
+    <string name="shortcut_import_short">教务导入</string>
+    <string name="shortcut_import_long">搜索学校一键导入课表</string>
+    <string name="shortcut_exceptions_short">调课与考试</string>
+    <string name="shortcut_exceptions_long">管理放假时段、调休与考试</string>
 </resources>

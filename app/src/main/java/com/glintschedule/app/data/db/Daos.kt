@@ -166,9 +166,15 @@ interface DaySwapDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(swap: DaySwapEntity)
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(swaps: List<DaySwapEntity>)
+
     @Delete
     suspend fun delete(swap: DaySwapEntity)
 
     @Query("DELETE FROM day_swaps WHERE dateEpochDay = :dateEpochDay")
     suspend fun deleteByDate(dateEpochDay: Long)
+
+    @Query("DELETE FROM day_swaps WHERE dateEpochDay IN (:dates)")
+    suspend fun deleteByDates(dates: List<Long>)
 }

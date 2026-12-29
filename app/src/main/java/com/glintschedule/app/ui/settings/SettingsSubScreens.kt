@@ -10,7 +10,13 @@ import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -60,10 +66,12 @@ import androidx.compose.ui.unit.sp
 import com.glintschedule.app.data.db.SemesterConfigEntity
 import com.glintschedule.app.data.prefs.AppThemeMode
 import com.glintschedule.app.data.prefs.IslandMode
+import com.glintschedule.app.data.prefs.LiquidGlassStyle
 import com.glintschedule.app.data.prefs.MotionPreset
 import com.glintschedule.app.data.prefs.SystemUiStyle
 import com.glintschedule.app.data.prefs.ThemePrefs
 import com.glintschedule.app.data.prefs.WallpaperType
+import com.glintschedule.app.data.prefs.WindowEffectMode
 import com.glintschedule.app.engine.DynamicIslandAdapter
 import com.glintschedule.app.engine.NotificationHelper
 import com.glintschedule.app.importer.CourseImportParsers
@@ -83,6 +91,7 @@ import com.glintschedule.app.ui.theme.PureSegmentedControl
 import com.glintschedule.app.ui.theme.PureSelectablePill
 import com.glintschedule.app.ui.theme.ThemeCssCodec
 import com.glintschedule.app.ui.theme.parseCourseColor
+import com.glintschedule.app.util.WeekMaskUtils
 import com.glintschedule.app.widget.AgendaWidgetProvider
 import com.glintschedule.app.widget.NextClassWidgetProvider
 import com.glintschedule.app.widget.TodayWidgetProvider
@@ -108,7 +117,8 @@ fun AppearanceSettingsScreen(
     val systemStyle by ThemePrefs.systemStyle.collectAsState()
     val motionPreset by ThemePrefs.motionPreset.collectAsState()
     val predictiveBack by ThemePrefs.predictiveBack.collectAsState()
-    val liquidGlass by ThemePrefs.liquidGlass.collectAsState()
+    val windowEffect by ThemePrefs.windowEffect.collectAsState()
+    val glassStyle by ThemePrefs.liquidGlassStyle.collectAsState()
     val autoHideDock by ThemePrefs.autoHideDock.collectAsState()
     val wallpaperType by ThemePrefs.wallpaperType.collectAsState()
     val wallpaperDimAlpha by ThemePrefs.wallpaperDimAlpha.collectAsState()
@@ -185,12 +195,6 @@ fun AppearanceSettingsScreen(
                         onSelect = { idx -> ThemePrefs.setMode(context, AppThemeMode.entries[idx]) }
                     )
                     SwitchRow(
-                        title = "液态玻璃质感",
-                        subtitle = "悬浮折射胶囊底栏与通透高光卡片",
-                        checked = liquidGlass,
-                        onCheckedChange = { ThemePrefs.setLiquidGlass(context, it) }
-                    )
-                    SwitchRow(
                         title = "滚动时自动隐藏底栏",
                         subtitle = "下滑浏览时收起底栏释放视野，上滑或轻触底部唤回",
                         checked = autoHideDock,
@@ -225,6 +229,70 @@ fun AppearanceSettingsScreen(
                         Icon(GlintIcons.Code, null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
                         Text("类 CSS 样式表 / 预设主题", fontSize = 13.sp)
+                    }
+                }
+            }
+
+            PureSectionTitle("窗口效果与液态玻璃")
+            PureCard {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column {
+                        Text("窗口效果", fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = colors.textPrimary)
+                        Text("改变窗口、卡片、底栏与弹窗的光学材质，立即生效", fontSize = 11.5.sp, color = colors.textSecondary)
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        WindowEffectMode.entries.forEach { mode ->
+                            WindowEffectPreviewTile(
+                                mode = mode,
+                                selected = windowEffect == mode,
+                                onClick = { ThemePrefs.setWindowEffect(context, mode) }
+                            )
+                        }
+                    }
+
+                    AnimatedVisibility(
+                        visible = windowEffect == WindowEffectMode.LIQUID_GLASS,
+                        enter = expandVertically() + fadeIn(),
+                        exit = shrinkVertically() + fadeOut()
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .width(2.5.dp)
+                                        .height(28.dp)
+                                        .clip(RoundedCornerShape(2.dp))
+                                        .background(colors.accent)
+                                )
+                                Spacer(Modifier.width(9.dp))
+                                Column {
+                                    Text("液态玻璃风格", fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp, color = colors.textPrimary)
+                                    Text(
+                                        "当前：${glassStyle.label} · ${glassStyle.desc}",
+                                        fontSize = 11.sp,
+                                        color = colors.textSecondary
+                                    )
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                LiquidGlassStyle.entries.forEach { style ->
+                                    LiquidGlassStylePreviewTile(
+                                        style = style,
+                                        selected = glassStyle == style,
+                                        onClick = { ThemePrefs.setLiquidGlassStyle(context, style) }
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -912,7 +980,11 @@ fun SemesterManageSettingsScreen(
                     ) {
                         Column {
                             Text("开学日期（第1周周一）", fontWeight = FontWeight.Medium, fontSize = 14.sp, color = colors.textPrimary)
-                            Text("当前为第 ${state.currentWeek} 周", fontSize = 11.5.sp, color = colors.textSecondary)
+                            Text(
+                                text = "当前：${WeekMaskUtils.formatSemesterStatus(cfg.startDateEpochDay, cfg.totalWeeks)}",
+                                fontSize = 11.5.sp,
+                                color = colors.textSecondary
+                            )
                         }
                         Text("$startDate", color = colors.accent, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                     }
@@ -1260,5 +1332,191 @@ private fun WidgetPreviewAgendaCard() {
         Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0xFFE2E8F0)))
         Text("明日预告 · 2 门课", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFF1A2630))
         Text("08:20  大学英语  教五-301\n14:00  数据结构  实验楼-208", fontSize = 10.sp, color = Color(0xFF546A7B), lineHeight = 14.sp)
+    }
+}
+
+@Composable
+private fun WindowEffectPreviewTile(
+    mode: WindowEffectMode,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    val colors = LocalPureColors.current
+    val outerShape = RoundedCornerShape(14.dp)
+    val backdropBrush = androidx.compose.ui.graphics.Brush.linearGradient(
+        listOf(Color(0xFF0F172A), Color(0xFF312E81), Color(0xFF7C3AED), Color(0xFFEA580C))
+    )
+    Column(
+        modifier = Modifier
+            .width(86.dp)
+            .clip(outerShape)
+            .clickable { onClick() },
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(56.dp)
+                .clip(outerShape)
+                .background(backdropBrush)
+                .border(
+                    width = if (selected) 2.dp else 0.8.dp,
+                    color = if (selected) colors.accent else colors.border,
+                    shape = outerShape
+                )
+        ) {
+            val windowFill = when (mode) {
+                WindowEffectMode.NONE -> Color(0xFF1F242D)
+                WindowEffectMode.ACRYLIC -> Color(0xFF282E3B).copy(alpha = 0.62f)
+                WindowEffectMode.MICA -> Color(0xFF232533).copy(alpha = 0.86f)
+                WindowEffectMode.MICA_ALT -> Color(0xFF361F42).copy(alpha = 0.74f)
+                WindowEffectMode.LIQUID_GLASS -> Color.White.copy(alpha = 0.16f)
+            }
+            val windowRim = when (mode) {
+                WindowEffectMode.LIQUID_GLASS -> androidx.compose.ui.graphics.Brush.linearGradient(
+                    listOf(Color(0xFF38BDF8), Color(0xFFE879F9), Color(0xFFFBBF24))
+                )
+                else -> androidx.compose.ui.graphics.Brush.linearGradient(
+                    listOf(Color.White.copy(alpha = 0.35f), Color.White.copy(alpha = 0.12f))
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(7.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(windowFill)
+                    .border(if (mode == WindowEffectMode.LIQUID_GLASS) 1.2.dp else 0.6.dp, windowRim, RoundedCornerShape(8.dp))
+                    .padding(5.dp)
+            ) {
+                Box(
+                    Modifier
+                        .width(20.dp)
+                        .height(3.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(Color.White.copy(alpha = 0.6f))
+                )
+                Box(
+                    Modifier
+                        .align(Alignment.BottomEnd)
+                        .width(22.dp)
+                        .height(22.dp)
+                        .clip(RoundedCornerShape(5.dp))
+                        .background(Color.White.copy(alpha = if (mode == WindowEffectMode.LIQUID_GLASS) 0.18f else 0.12f))
+                )
+            }
+            if (selected) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(3.dp)
+                        .size(16.dp)
+                        .clip(CircleShape)
+                        .background(colors.accent),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(GlintIcons.Check, null, tint = Color.White, modifier = Modifier.size(10.dp))
+                }
+            }
+        }
+        Text(
+            text = mode.label,
+            fontSize = 11.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            color = if (selected) colors.accent else colors.textSecondary
+        )
+    }
+}
+
+@Composable
+private fun LiquidGlassStylePreviewTile(
+    style: LiquidGlassStyle,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    val colors = LocalPureColors.current
+    val outerShape = RoundedCornerShape(14.dp)
+    val backdropBrush = androidx.compose.ui.graphics.Brush.linearGradient(
+        listOf(Color(0xFF0C1222), Color(0xFF9D174D), Color(0xFFF59E0B), Color(0xFF4F46E5))
+    )
+    val capsuleFill = when (style) {
+        LiquidGlassStyle.CLEAR_DROPLET -> androidx.compose.ui.graphics.Brush.linearGradient(
+            listOf(Color.White.copy(alpha = 0.22f), Color(0xFF38BDF8).copy(alpha = 0.12f), Color(0xFFEC4899).copy(alpha = 0.16f))
+        )
+        LiquidGlassStyle.STANDARD_LIQUID -> androidx.compose.ui.graphics.Brush.linearGradient(
+            listOf(Color.White.copy(alpha = 0.34f), Color(0xFFA855F7).copy(alpha = 0.26f), Color(0xFFFB923C).copy(alpha = 0.28f))
+        )
+        LiquidGlassStyle.FROSTED_JELLY -> androidx.compose.ui.graphics.Brush.linearGradient(
+            listOf(Color(0xFF94A3B8).copy(alpha = 0.62f), Color(0xFF64748B).copy(alpha = 0.56f))
+        )
+        LiquidGlassStyle.PRISM_RAINBOW -> androidx.compose.ui.graphics.Brush.linearGradient(
+            listOf(Color(0xFFFACC15).copy(alpha = 0.38f), Color(0xFFEC4899).copy(alpha = 0.36f), Color(0xFF38BDF8).copy(alpha = 0.36f))
+        )
+    }
+    val capsuleRim = when (style) {
+        LiquidGlassStyle.PRISM_RAINBOW -> androidx.compose.ui.graphics.Brush.linearGradient(
+            listOf(Color(0xFFFDE047), Color(0xFFF472B6), Color(0xFF38BDF8))
+        )
+        LiquidGlassStyle.CLEAR_DROPLET -> androidx.compose.ui.graphics.Brush.linearGradient(
+            listOf(Color.White.copy(alpha = 0.92f), Color(0xFF7DD3FC).copy(alpha = 0.72f))
+        )
+        LiquidGlassStyle.FROSTED_JELLY -> androidx.compose.ui.graphics.Brush.linearGradient(
+            listOf(Color.White.copy(alpha = 0.42f), Color.White.copy(alpha = 0.18f))
+        )
+        LiquidGlassStyle.STANDARD_LIQUID -> androidx.compose.ui.graphics.Brush.linearGradient(
+            listOf(Color.White.copy(alpha = 0.72f), Color(0xFFFDBA74).copy(alpha = 0.52f))
+        )
+    }
+
+    Column(
+        modifier = Modifier
+            .width(92.dp)
+            .clip(outerShape)
+            .clickable { onClick() },
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(54.dp)
+                .clip(outerShape)
+                .background(backdropBrush)
+                .border(
+                    width = if (selected) 2.dp else 0.8.dp,
+                    color = if (selected) colors.accent else colors.border,
+                    shape = outerShape
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(64.dp)
+                    .height(26.dp)
+                    .clip(RoundedCornerShape(13.dp))
+                    .background(capsuleFill)
+                    .border(if (style == LiquidGlassStyle.PRISM_RAINBOW) 1.4.dp else 1.dp, capsuleRim, RoundedCornerShape(13.dp))
+            )
+            if (selected) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(3.dp)
+                        .size(16.dp)
+                        .clip(CircleShape)
+                        .background(colors.accent),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(GlintIcons.Check, null, tint = Color.White, modifier = Modifier.size(10.dp))
+                }
+            }
+        }
+        Text(
+            text = style.label,
+            fontSize = 11.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            color = if (selected) colors.accent else colors.textSecondary
+        )
     }
 }

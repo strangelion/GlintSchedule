@@ -55,4 +55,21 @@ class WeekMaskUtilsTest {
             WeekMaskUtils.dateForWeekAndDay(startMonday.toEpochDay(), week = 2, dayOfWeek = 3)
         )
     }
+
+    @Test
+    fun formatSemesterStatusHandlesPreSemesterInSemesterAndVacation() {
+        val startMonday = LocalDate.of(2027, 3, 1)
+        assertEquals(
+            "未开学 · 距开学10天",
+            WeekMaskUtils.formatSemesterStatus(startMonday.toEpochDay(), totalWeeks = 20, today = startMonday.minusDays(10))
+        )
+        assertEquals(
+            "第2周",
+            WeekMaskUtils.formatSemesterStatus(startMonday.toEpochDay(), totalWeeks = 20, today = startMonday.plusDays(9))
+        )
+        assertEquals(
+            "已结课 · 假期中",
+            WeekMaskUtils.formatSemesterStatus(startMonday.toEpochDay(), totalWeeks = 20, today = startMonday.plusWeeks(21))
+        )
+    }
 }

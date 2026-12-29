@@ -160,6 +160,31 @@ object WeekMaskUtils {
         return Math.floorDiv(daysDiff, 7L).toInt() + 1
     }
 
+    fun daysUntilSemesterStart(
+        semesterStartEpochDay: Long,
+        today: LocalDate = LocalDate.now()
+    ): Long {
+        val startMonday = LocalDate.ofEpochDay(semesterStartEpochDay)
+            .with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+        return ChronoUnit.DAYS.between(today, startMonday)
+    }
+
+    fun formatSemesterStatus(
+        semesterStartEpochDay: Long,
+        totalWeeks: Int,
+        today: LocalDate = LocalDate.now()
+    ): String {
+        val week = currentWeekNumber(semesterStartEpochDay, today)
+        return when {
+            week < 1 -> {
+                val days = daysUntilSemesterStart(semesterStartEpochDay, today).coerceAtLeast(1L)
+                "未开学 · 距开学${days}天"
+            }
+            week > totalWeeks -> "已结课 · 假期中"
+            else -> "第${week}周"
+        }
+    }
+
     fun dateForWeekAndDay(
         semesterStartEpochDay: Long,
         week: Int,

@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_today"
+        android:shortcutId="shortcut_today"
+        android:shortcutLongLabel="@string/shortcut_today_long"
+        android:shortcutShortLabel="@string/shortcut_today_short">
+        <intent
+            android:action="com.glintschedule.app.SHORTCUT_TODAY"
+            android:targetClass="com.glintschedule.app.MainActivity"
+            android:targetPackage="com.glintschedule.app" />
+    </shortcut>
+
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_add"
+        android:shortcutId="shortcut_add_course"
+        android:shortcutLongLabel="@string/shortcut_add_long"
+        android:shortcutShortLabel="@string/shortcut_add_short">
+        <intent
+            android:action="com.glintschedule.app.SHORTCUT_ADD_COURSE"
+            android:targetClass="com.glintschedule.app.MainActivity"
+            android:targetPackage="com.glintschedule.app" />
+    </shortcut>
+
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_import"
+        android:shortcutId="shortcut_import"
+        android:shortcutLongLabel="@string/shortcut_import_long"
+        android:shortcutShortLabel="@string/shortcut_import_short">
+        <intent
+            android:action="com.glintschedule.app.SHORTCUT_IMPORT"
+            android:targetClass="com.glintschedule.app.MainActivity"
+            android:targetPackage="com.glintschedule.app" />
+    </shortcut>
+
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_exceptions"
+        android:shortcutId="shortcut_exceptions"
+        android:shortcutLongLabel="@string/shortcut_exceptions_long"
+        android:shortcutShortLabel="@string/shortcut_exceptions_short">
+        <intent
+            android:action="com.glintschedule.app.SHORTCUT_EXCEPTIONS"
+            android:targetClass="com.glintschedule.app.MainActivity"
+            android:targetPackage="com.glintschedule.app" />
+    </shortcut>
+</shortcuts>

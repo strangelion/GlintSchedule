@@ -36,8 +36,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.glintschedule.app.BuildConfig
+import com.glintschedule.app.data.prefs.LiquidGlassStyle
 import com.glintschedule.app.data.prefs.SystemUiStyle
 import com.glintschedule.app.data.prefs.ThemePrefs
+import com.glintschedule.app.data.prefs.WindowEffectMode
 import com.glintschedule.app.engine.DynamicIslandAdapter
 import com.glintschedule.app.ui.schedule.AppUiState
 import com.glintschedule.app.ui.theme.GlintIcons
@@ -47,6 +49,7 @@ import com.glintschedule.app.ui.theme.PureHeaderBar
 import com.glintschedule.app.ui.theme.PureSectionTitle
 import com.glintschedule.app.util.AppUpdateChecker
 import com.glintschedule.app.util.UpdateCheckResult
+import com.glintschedule.app.util.WeekMaskUtils
 import kotlinx.coroutines.launch
 
 @Composable
@@ -64,7 +67,8 @@ fun SettingsScreen(
 
     val themeMode by ThemePrefs.mode.collectAsState()
     val systemStyle by ThemePrefs.systemStyle.collectAsState()
-    val liquidGlass by ThemePrefs.liquidGlass.collectAsState()
+    val windowEffect by ThemePrefs.windowEffect.collectAsState()
+    val glassStyle by ThemePrefs.liquidGlassStyle.collectAsState()
     val autoHideDock by ThemePrefs.autoHideDock.collectAsState()
     val wallpaperPath by ThemePrefs.wallpaperPath.collectAsState()
     val islandMode by ThemePrefs.islandMode.collectAsState()
@@ -75,7 +79,8 @@ fun SettingsScreen(
     val appearanceSummary = buildList {
         if (systemStyle != SystemUiStyle.GLINT) add(systemStyle.label)
         add(themeMode.label)
-        if (liquidGlass) add("液态玻璃")
+        if (windowEffect == WindowEffectMode.LIQUID_GLASS) add("液态玻璃·${glassStyle.label}")
+        else if (windowEffect != WindowEffectMode.NONE) add(windowEffect.label)
         if (wallpaperPath != null) add("已设壁纸")
         if (autoHideDock) add("底栏自动隐藏")
     }.joinToString(" · ")
@@ -93,7 +98,7 @@ fun SettingsScreen(
     Column(modifier = Modifier.fillMaxSize()) {
         PureHeaderBar(
             title = "设置",
-            subtitle = "第 ${state.currentWeek} 周 · 共 ${state.courses.size} 门课"
+            subtitle = "${WeekMaskUtils.formatSemesterStatus(state.semesterConfig.startDateEpochDay, state.semesterConfig.totalWeeks)} · 共 ${state.courses.size} 门课"
         )
 
         Column(

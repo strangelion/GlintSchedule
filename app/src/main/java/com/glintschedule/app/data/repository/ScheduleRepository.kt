@@ -122,8 +122,20 @@ class ScheduleRepository(
         onScheduleMutated()
     }
 
+    suspend fun saveDaySwaps(swaps: List<DaySwapEntity>) {
+        if (swaps.isEmpty()) return
+        db.daySwapDao().upsertAll(swaps)
+        onScheduleMutated()
+    }
+
     suspend fun deleteDaySwap(swap: DaySwapEntity) {
         db.daySwapDao().delete(swap)
+        onScheduleMutated()
+    }
+
+    suspend fun deleteDaySwaps(swaps: List<DaySwapEntity>) {
+        if (swaps.isEmpty()) return
+        db.daySwapDao().deleteByDates(swaps.map { it.dateEpochDay })
         onScheduleMutated()
     }
 

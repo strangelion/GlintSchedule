@@ -212,10 +212,28 @@ class MainViewModel(val container: AppContainer) : ViewModel() {
         }
     }
 
+    fun saveDaySwaps(swaps: List<DaySwapEntity>) {
+        if (swaps.isEmpty()) return
+        viewModelScope.launch {
+            repo.saveDaySwaps(swaps)
+            val msg = if (swaps.size > 1) "已保存放假时间段（共 ${swaps.size} 天）并重算提醒" else "已保存放假/调休设置并重算提醒"
+            emitMessage(msg)
+        }
+    }
+
     fun deleteDaySwap(swap: DaySwapEntity) {
         viewModelScope.launch {
             repo.deleteDaySwap(swap)
             emitMessage("已删除该条调休设置")
+        }
+    }
+
+    fun deleteDaySwaps(swaps: List<DaySwapEntity>) {
+        if (swaps.isEmpty()) return
+        viewModelScope.launch {
+            repo.deleteDaySwaps(swaps)
+            val msg = if (swaps.size > 1) "已删除放假时间段（共 ${swaps.size} 天）" else "已删除该条调休设置"
+            emitMessage(msg)
         }
     }
 
