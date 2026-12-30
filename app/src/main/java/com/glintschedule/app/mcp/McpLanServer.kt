@@ -3,7 +3,9 @@ package com.glintschedule.app.mcp
 import com.glintschedule.app.BuildConfig
 import com.glintschedule.app.ai.GlintToolEngine
 import com.glintschedule.app.ai.GlintToolSchemas
+import com.glintschedule.app.ai.McpWriteMode
 import com.glintschedule.app.ai.ToolCaller
+import com.glintschedule.app.ai.TrustedMcpDevice
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -26,6 +28,7 @@ import java.io.BufferedInputStream
 import java.io.ByteArrayOutputStream
 import java.io.OutputStream
 import java.net.Inet4Address
+import java.net.Inet6Address
 import java.net.InetSocketAddress
 import java.net.NetworkInterface
 import java.net.ServerSocket
@@ -34,24 +37,36 @@ import java.net.SocketException
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 
+data class LocalNetworkInfo(
+    val ipv4s: List<String> = emptyList(),
+    val ipv6s: List<String> = emptyList(),
+    val ipv6Prefixes64: Set<String> = emptySet()
+) {
+    val allHosts: Set<String>
+        get() = (ipv4s + ipv6s).toSet()
+}
+
 /**
- * Pure-Kotlin Streamable HTTP JSON-RPC 2.0 MCP server listening on LAN.
- * Enforces defense-in-depth limits:
- * - Max 8 concurrent sockets
- * - 10s socket read timeout (Slowloris protection)
- * - 8 KB max HTTP header size, 256 KB max request body size
- * - Strict Content-Length parsing (rejects unbounded Transfer-Encoding: chunked)
- * - Zero sensitive data leaked on /health
- * - Optional idle auto-stop timer
+ * Pure-Kotlin dual-stack (IPv4 + IPv6) Streamable HTTP JSON-RPC 2.0 MCP server.
+ * Zero CPU idle when stopped; blocks inside kernel accept() when started.
  */
 class McpLanServer(
     private val port: Int,
     private val tokenProvider: () -> String,
-    private val allowWriteProvider: () -> Boolean,
+    private val writeModeProvider: () -> McpWriteMode,
     private val allowDeleteProvider: () -> Boolean,
+    private val enableIpv6Provider: () -> Boolean,
+    private val allowGlobalIpv6Provider: () -> Boolean,
+    private val requireDeviceApprovalProvider: () -> Boolean,
     private val idleStopMinutesProvider: () -> Int,
+    private val isDeviceTrusted: (String) -> Boolean,
+    private val isDeviceBlocked: (String) -> Boolean,
+    private val onTrustDevice: (TrustedMcpDevice) -> Unit,
+    private val onBlockDevice: (TrustedMcpDevice) -> Unit,
+    private val onDeviceSeen: (String, String) -> Unit,
     private val toolEngine: GlintToolEngine,
     val securityGuard: McpSecurityGuard = McpSecurityGuard(),
+    val approvalManager: McpApprovalManager = McpApprovalManager(),
     private val onIdleTimeout: () -> Unit = {}
 ) {
     companion object {
@@ -60,35 +75,77 @@ class McpLanServer(
         private const val MAX_HEADER_BYTES = 8 * 1024
         private const val MAX_BODY_BYTES = 256 * 1024
 
-        fun detectLanIpv4Addresses(): List<String> {
-            val preferred = mutableListOf<String>()
-            val secondary = mutableListOf<String>()
+        private val CELLULAR_PREFIXES = listOf("rmnet", "ccmni", "pdp", "wwan", "v4-rmnet", "clat")
+        private val PREFERRED_LAN_PREFIXES = listOf("wlan", "eth", "ap", "rndis", "usb")
+
+        fun detectLocalAddresses(includeIpv6: Boolean): LocalNetworkInfo {
+            val v4Primary = mutableListOf<String>()
+            val v4Secondary = mutableListOf<String>()
+            val v6Stable = mutableListOf<String>()
+            val v6Temp = mutableListOf<String>()
+            val v6Prefixes = linkedSetOf<String>()
+            val helperGuard = McpSecurityGuard()
+
             runCatching {
-                val ifaces = NetworkInterface.getNetworkInterfaces() ?: return emptyList()
+                val ifaces = NetworkInterface.getNetworkInterfaces() ?: return LocalNetworkInfo()
                 for (iface in ifaces) {
                     if (!iface.isUp || iface.isLoopback || iface.isVirtual) continue
+                    val name = iface.name?.lowercase().orEmpty()
+                    if (CELLULAR_PREFIXES.any { name.startsWith(it) }) continue
+                    val isPreferredIface = PREFERRED_LAN_PREFIXES.any { name.startsWith(it) }
+
                     val addrs = iface.inetAddresses
                     while (addrs.hasMoreElements()) {
                         val addr = addrs.nextElement()
-                        if (addr is Inet4Address && !addr.isLoopbackAddress) {
-                            val ip = addr.hostAddress ?: continue
-                            if (ip.startsWith("192.168.") || ip.startsWith("10.") || is172Private(ip)) {
-                                preferred.add(ip)
-                            } else {
-                                secondary.add(ip)
+                        if (addr.isLoopbackAddress) continue
+                        when (addr) {
+                            is Inet4Address -> {
+                                val ip = addr.hostAddress ?: continue
+                                val isPrivate = ip.startsWith("192.168.") || ip.startsWith("10.") || is172Private(ip)
+                                if (isPreferredIface && isPrivate) v4Primary.add(ip)
+                                else if (isPrivate) v4Primary.add(ip)
+                                else if (isPreferredIface) v4Secondary.add(ip)
+                            }
+                            is Inet6Address -> {
+                                if (!includeIpv6) continue
+                                if (addr.isLinkLocalAddress || addr.isMulticastAddress) continue
+                                val raw = addr.hostAddress?.substringBefore('%')?.lowercase() ?: continue
+                                if (!isPreferredIface && !isUlaIpv6(addr.address)) continue
+                                helperGuard.extractIpv6Prefix64(raw)?.let { v6Prefixes.add(it) }
+                                // Prefer stable SLAAC/ULA addresses over short-lived temporary privacy ones
+                                if (isUlaIpv6(addr.address) || isEui64Bytes(addr.address)) {
+                                    v6Stable.add(raw)
+                                } else {
+                                    v6Temp.add(raw)
+                                }
                             }
                         }
                     }
                 }
             }
-            return (preferred + secondary).distinct()
+
+            return LocalNetworkInfo(
+                ipv4s = (v4Primary + v4Secondary).distinct(),
+                ipv6s = (v6Stable + v6Temp).distinct(),
+                ipv6Prefixes64 = v6Prefixes
+            )
         }
+
+        fun formatMcpUrl(ip: String, port: Int): String =
+            if (ip.contains(':')) "http://[${ip.substringBefore('%')}]:$port/mcp"
+            else "http://$ip:$port/mcp"
 
         private fun is172Private(ip: String): Boolean {
             if (!ip.startsWith("172.")) return false
             val second = ip.split('.').getOrNull(1)?.toIntOrNull() ?: return false
             return second in 16..31
         }
+
+        private fun isUlaIpv6(bytes: ByteArray): Boolean =
+            bytes.size == 16 && ((bytes[0].toInt() and 0xFE) == 0xFC)
+
+        private fun isEui64Bytes(bytes: ByteArray): Boolean =
+            bytes.size == 16 && (bytes[11].toInt() and 0xFF) == 0xFF && (bytes[12].toInt() and 0xFF) == 0xFE
     }
 
     private val json = Json {
@@ -113,7 +170,13 @@ class McpLanServer(
         return runCatching {
             val ss = ServerSocket()
             ss.reuseAddress = true
-            ss.bind(InetSocketAddress("0.0.0.0", port), 16)
+            val bindAddr = if (enableIpv6Provider()) {
+                // Wildcard dual-stack bind (accepts both IPv4 & IPv6 on Linux/Android default bindv6only=0)
+                InetSocketAddress(port)
+            } else {
+                InetSocketAddress("0.0.0.0", port)
+            }
+            ss.bind(bindAddr, 16)
             serverSocket = ss
             lastActivityMs.set(System.currentTimeMillis())
 
@@ -177,6 +240,7 @@ class McpLanServer(
     }
 
     fun stop() {
+        approvalManager.cancelAll()
         runCatching { serverSocket?.close() }
         serverSocket = null
         idleJob?.cancel()
@@ -193,10 +257,14 @@ class McpLanServer(
         socket.soTimeout = SOCKET_TIMEOUT_MS
         val out = socket.getOutputStream()
 
-        // 1. Strict LAN IP allowlist
-        if (!securityGuard.isAllowedLanIp(clientIp)) {
-            securityGuard.recordAudit(clientIp, "CONNECT", null, false, "非局域网来源 IP")
-            writeHttpResponse(out, 403, "Forbidden", """{"error":"LAN clients only"}""")
+        val enableIpv6 = enableIpv6Provider()
+        val allowGlobalIpv6 = allowGlobalIpv6Provider()
+        val netInfo = detectLocalAddresses(includeIpv6 = enableIpv6)
+
+        // 1. Strict IPv4/IPv6 client allowlist
+        if (!securityGuard.isAllowedClientIp(clientIp, enableIpv6, allowGlobalIpv6, netInfo.ipv6Prefixes64)) {
+            securityGuard.recordAudit(clientIp, "CONNECT", null, false, "来源 IP 不在允许的局域网/IPv6 子网")
+            writeHttpResponse(out, 403, "Forbidden", """{"error":"Client IP not allowed"}""")
             return
         }
 
@@ -210,17 +278,17 @@ class McpLanServer(
         val input = BufferedInputStream(socket.getInputStream())
         val req = parseHttpRequest(input, out, clientIp) ?: return
 
-        val allowedLanHosts = detectLanIpv4Addresses().toSet()
+        val allowedHosts = netInfo.allHosts
 
-        // 3. Anti-DNS-Rebinding Host header validation
-        if (!securityGuard.isValidHostHeader(req.headers["host"], port, allowedLanHosts)) {
+        // 3. Anti-DNS-Rebinding Host header validation (supports IPv4 & [IPv6])
+        if (!securityGuard.isValidHostHeader(req.headers["host"], port, allowedHosts)) {
             securityGuard.recordAudit(clientIp, "${req.method} ${req.path}", null, false, "Host 非法（防 DNS 重绑定）")
             writeHttpResponse(out, 403, "Forbidden", """{"error":"Invalid Host header"}""")
             return
         }
 
         // 4. Anti-CSRF Origin header validation
-        if (!securityGuard.isAllowedOriginHeader(req.headers["origin"], allowedLanHosts)) {
+        if (!securityGuard.isAllowedOriginHeader(req.headers["origin"], allowedHosts)) {
             securityGuard.recordAudit(clientIp, "${req.method} ${req.path}", null, false, "Origin 非法（防跨站请求）")
             writeHttpResponse(out, 403, "Forbidden", """{"error":"Cross-origin request blocked"}""")
             return
@@ -243,7 +311,6 @@ class McpLanServer(
             return
         }
 
-        // Only POST /mcp is accepted for MCP Streamable HTTP JSON-RPC 2.0
         if (req.method != "POST" || req.path != "/mcp") {
             securityGuard.recordAudit(clientIp, "${req.method} ${req.path}", null, false, "路径或方法不支持")
             writeHttpResponse(out, 404, "Not Found", """{"error":"Use POST /mcp"}""")
@@ -287,9 +354,102 @@ class McpLanServer(
         val rpcMethod = (root["method"] as? JsonPrimitive)?.content.orEmpty()
         val params = root["params"] as? JsonObject ?: JsonObject(emptyMap())
 
+        // 9. Compute MAC / SHA-256 device fingerprint & verify trust / on-device pairing approval
+        val ua = req.headers["user-agent"].orEmpty()
+        val clientIdHeader = req.headers["x-glint-device-id"]
+        val initClientName = ((params["clientInfo"] as? JsonObject)?.get("name") as? JsonPrimitive)?.content
+        val deviceName = GlintToolSchemas.sanitizeText(
+            req.headers["x-glint-client"] ?: initClientName ?: ua.substringBefore(' ').ifBlank { "MCP 客户端" },
+            48
+        ).ifEmpty { "MCP 客户端" }
+
+        val fpInfo = securityGuard.computeDeviceFingerprint(clientIp, ua, clientIdHeader)
+
+        if (isDeviceBlocked(fpInfo.fingerprint)) {
+            securityGuard.recordAudit(clientIp, rpcMethod.ifBlank { "CONNECT" }, fpInfo.fingerprint, false, "设备指纹已被拉黑")
+            writeHttpResponse(out, 403, "Forbidden", """{"error":"Device blocked by owner"}""")
+            return
+        }
+
+        val trustedAlready = isDeviceTrusted(fpInfo.fingerprint)
+        if (trustedAlready) {
+            onDeviceSeen(fpInfo.fingerprint, clientIp)
+        } else if (requireDeviceApprovalProvider()) {
+            // Allow lightweight ping/cancel notifications without blocking if needed; pair on initialize/tools/*
+            if (rpcMethod != "notifications/initialized" && rpcMethod != "notifications/cancelled") {
+                val now = System.currentTimeMillis()
+                val decision = approvalManager.requestApproval(
+                    kind = ApprovalKind.DEVICE_PAIRING,
+                    clientIp = clientIp,
+                    deviceName = deviceName,
+                    fingerprint = fpInfo.fingerprint,
+                    macAddress = fpInfo.macAddress,
+                    macSource = fpInfo.macSource,
+                    summary = "请求接入琉课 MCP（$deviceName）",
+                    nowMs = now
+                )
+                when (decision) {
+                    null -> {
+                        securityGuard.recordAudit(clientIp, "PAIR", fpInfo.fingerprint, false, "待审批队列已满")
+                        writeHttpResponse(out, 429, "Too Many Requests", """{"error":"Too many pending approvals"}""")
+                        return
+                    }
+                    ApprovalDecision.ALLOW_AND_TRUST -> {
+                        onTrustDevice(
+                            TrustedMcpDevice(
+                                fingerprint = fpInfo.fingerprint,
+                                displayName = deviceName,
+                                lastIp = clientIp,
+                                macAddress = fpInfo.macAddress,
+                                macSource = fpInfo.macSource,
+                                userAgent = ua.take(120),
+                                firstSeenMs = now,
+                                lastSeenMs = now,
+                                requestCount = 1,
+                                blocked = false
+                            )
+                        )
+                        securityGuard.recordAudit(clientIp, "PAIR", fpInfo.fingerprint, true, "本机已同意并信任设备（${fpInfo.macAddress ?: fpInfo.macSource}）")
+                    }
+                    ApprovalDecision.ALLOW_ONCE -> {
+                        securityGuard.recordAudit(clientIp, "PAIR", fpInfo.fingerprint, true, "本机已仅允许本次请求")
+                    }
+                    ApprovalDecision.DENY_AND_BAN -> {
+                        securityGuard.banIpImmediately(clientIp)
+                        onBlockDevice(
+                            TrustedMcpDevice(
+                                fingerprint = fpInfo.fingerprint,
+                                displayName = deviceName,
+                                lastIp = clientIp,
+                                macAddress = fpInfo.macAddress,
+                                macSource = fpInfo.macSource,
+                                userAgent = ua.take(120),
+                                firstSeenMs = now,
+                                lastSeenMs = now,
+                                requestCount = 1,
+                                blocked = true
+                            )
+                        )
+                        securityGuard.recordAudit(clientIp, "PAIR", fpInfo.fingerprint, false, "本机已拒绝并拉黑设备指纹")
+                        writeHttpResponse(out, 403, "Forbidden", """{"error":"Device denied and blocked"}""")
+                        return
+                    }
+                    ApprovalDecision.DENY -> {
+                        securityGuard.recordAudit(clientIp, "PAIR", fpInfo.fingerprint, false, "本机拒绝或审批超时")
+                        writeHttpResponse(out, 403, "Forbidden", """{"error":"Device approval denied"}""")
+                        return
+                    }
+                }
+            }
+        }
+
+        val writeMode = writeModeProvider()
+        val allowWrite = writeMode != McpWriteMode.READ_ONLY
+        val allowDelete = allowDeleteProvider()
+
         when (rpcMethod) {
             "initialize" -> {
-                securityGuard.recordAudit(clientIp, "initialize", null, true, "客户端握手成功")
+                securityGuard.recordAudit(clientIp, "initialize", fpInfo.fingerprint, true, "握手成功 · $deviceName")
                 val clientVersion = (params["protocolVersion"] as? JsonPrimitive)?.content
                 val chosenVersion = when (clientVersion) {
                     "2024-11-05" -> "2024-11-05"
@@ -314,15 +474,15 @@ class McpLanServer(
                 writeJsonRpcResult(out, idElem, buildJsonObject {})
             }
             "tools/list" -> {
-                securityGuard.recordAudit(clientIp, "tools/list", null, true, "返回 ${GlintToolSchemas.allSpecs.size} 个工具")
+                securityGuard.recordAudit(clientIp, "tools/list", fpInfo.fingerprint, true, "返回 ${GlintToolSchemas.allSpecs.size} 个工具")
                 val toolsArr = GlintToolSchemas.toMcpToolsJson(
-                    allowWrite = allowWriteProvider(),
-                    allowDelete = allowDeleteProvider()
+                    allowWrite = allowWrite,
+                    allowDelete = allowDelete
                 )
                 writeJsonRpcResult(out, idElem, buildJsonObject { put("tools", toolsArr) })
             }
             "tools/call" -> {
-                handleToolCall(out, clientIp, idElem, params)
+                handleToolCall(out, clientIp, idElem, params, writeMode, allowDelete, deviceName, fpInfo)
             }
             else -> {
                 securityGuard.recordAudit(clientIp, rpcMethod.ifBlank { "unknown" }, null, false, "未知 MCP 方法")
@@ -335,7 +495,11 @@ class McpLanServer(
         out: OutputStream,
         clientIp: String,
         idElem: JsonElement?,
-        params: JsonObject
+        params: JsonObject,
+        writeMode: McpWriteMode,
+        allowDelete: Boolean,
+        deviceName: String,
+        fpInfo: DeviceFingerprintInfo
     ) {
         val toolName = (params["name"] as? JsonPrimitive)?.content?.trim().orEmpty()
         val args = params["arguments"] as? JsonObject ?: JsonObject(emptyMap())
@@ -346,23 +510,53 @@ class McpLanServer(
             return
         }
 
-        val allowWrite = allowWriteProvider()
-        val allowDelete = allowDeleteProvider()
-
+        val allowWrite = writeMode != McpWriteMode.READ_ONLY
         if (spec.isWrite && !allowWrite) {
             securityGuard.recordAudit(clientIp, "tools/call", toolName, false, "只读模式已拦截写入")
-            writeToolResult(out, idElem, ok = false, text = "安全拦截：当前局域网 MCP 处于只读模式，请在手机端开启“允许远程写入”后重试。")
+            writeToolResult(out, idElem, ok = false, text = "安全拦截：当前局域网 MCP 处于只读模式，请在手机端切换为「写入需同意」或「自动写入」后重试。")
             return
         }
         if (spec.isDestructive && !allowDelete) {
             securityGuard.recordAudit(clientIp, "tools/call", toolName, false, "未授权远程删除，已拦截")
-            writeToolResult(out, idElem, ok = false, text = "安全拦截：当前未开启“允许远程删除”，已拒绝执行 $toolName。")
+            writeToolResult(out, idElem, ok = false, text = "安全拦截：当前未开启「允许远程删除」，已拒绝执行 $toolName。")
             return
         }
         if (spec.isWrite && !securityGuard.checkRateLimit(clientIp, isWrite = true)) {
             securityGuard.recordAudit(clientIp, "tools/call", toolName, false, "超出写入限流（20 次/分钟）")
             writeHttpResponse(out, 429, "Too Many Requests", """{"error":"Write rate limit exceeded"}""")
             return
+        }
+
+        // On-device one-tap confirmation for writes in ASK_ON_DEVICE mode (and always for destructive calls in ASK mode)
+        if (spec.isWrite && (writeMode == McpWriteMode.ASK_ON_DEVICE || spec.isDestructive)) {
+            val summary = toolEngine.summarizeCallForConfirm(toolName, args)
+            val decision = approvalManager.requestApproval(
+                kind = ApprovalKind.TOOL_WRITE,
+                clientIp = clientIp,
+                deviceName = deviceName,
+                fingerprint = fpInfo.fingerprint,
+                macAddress = fpInfo.macAddress,
+                macSource = fpInfo.macSource,
+                toolName = toolName,
+                summary = summary,
+                isDestructive = spec.isDestructive
+            )
+            when (decision) {
+                null -> {
+                    securityGuard.recordAudit(clientIp, "tools/call", toolName, false, "待审批操作过多")
+                    writeHttpResponse(out, 429, "Too Many Requests", """{"error":"Too many pending approvals"}""")
+                    return
+                }
+                ApprovalDecision.DENY, ApprovalDecision.DENY_AND_BAN -> {
+                    if (decision == ApprovalDecision.DENY_AND_BAN) {
+                        securityGuard.banIpImmediately(clientIp)
+                    }
+                    securityGuard.recordAudit(clientIp, "tools/call", toolName, false, "手机端已拒绝：$summary")
+                    writeToolResult(out, idElem, ok = false, text = "用户已在手机端拒绝执行：$summary")
+                    return
+                }
+                ApprovalDecision.ALLOW_AND_TRUST, ApprovalDecision.ALLOW_ONCE -> Unit
+            }
         }
 
         val execResult = toolEngine.execute(

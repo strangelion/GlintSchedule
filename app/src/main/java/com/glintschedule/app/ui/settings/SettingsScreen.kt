@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.glintschedule.app.BuildConfig
 import com.glintschedule.app.ai.AiMcpPrefs
+import com.glintschedule.app.ai.McpWriteMode
 import com.glintschedule.app.data.prefs.LiquidGlassStyle
 import com.glintschedule.app.data.prefs.SystemUiStyle
 import com.glintschedule.app.data.prefs.ThemePrefs
@@ -82,14 +83,15 @@ fun SettingsScreen(
     val aiModel by AiMcpPrefs.modelId.collectAsState()
     val aiKey by AiMcpPrefs.apiKey.collectAsState()
     val mcpRuntime by McpServerRuntime.state.collectAsState()
-    val mcpAllowWrite by AiMcpPrefs.mcpAllowWrite.collectAsState()
+    val mcpWriteMode by AiMcpPrefs.mcpWriteMode.collectAsState()
+    val mcpIpv6 by AiMcpPrefs.mcpEnableIpv6.collectAsState()
 
     val aiSummary = if (aiKey.isBlank()) "支持 o/ 与 a/ API · 截图识图 · 全控课程与设置"
     else "${aiProvider.code}$aiModel · 已就绪"
     val mcpSummary = if (mcpRuntime.running) {
-        "运行中 (:${mcpRuntime.port}) · ${if (mcpAllowWrite) "读写" else "只读"}"
+        "运行中 (:${mcpRuntime.port}) · ${if (mcpIpv6) "IPv4+IPv6" else "IPv4"} · ${mcpWriteMode.label}"
     } else {
-        "已停止 · 局域网安全连接（默认只读）"
+        "已停止 · IPv4+IPv6 · 本机同意与设备指纹"
     }
 
     var checkingUpdate by remember { mutableStateOf(false) }

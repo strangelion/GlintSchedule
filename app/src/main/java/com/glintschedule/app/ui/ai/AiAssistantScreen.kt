@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -31,6 +32,8 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -38,6 +41,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -60,6 +64,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.glintschedule.app.ai.AiMcpPrefs
+import com.glintschedule.app.ai.AiMemoryItem
 import com.glintschedule.app.ai.AiProviderType
 import com.glintschedule.app.ui.automation.SwitchRow
 import com.glintschedule.app.ui.theme.GlintIcons
@@ -67,6 +72,7 @@ import com.glintschedule.app.ui.theme.LocalPureColors
 import com.glintschedule.app.ui.theme.PureCard
 import com.glintschedule.app.ui.theme.PureHeaderBar
 import com.glintschedule.app.ui.theme.PureSegmentedControl
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -84,9 +90,13 @@ fun AiAssistantScreen(
     val modelId by AiMcpPrefs.modelId.collectAsState()
     val cachedModels by AiMcpPrefs.cachedModels.collectAsState()
     val confirmAllWrites by AiMcpPrefs.confirmAllWrites.collectAsState()
+    val autoCompact by AiMcpPrefs.aiAutoCompact.collectAsState()
+    val memories by AiMcpPrefs.aiMemories.collectAsState()
 
     var showConfig by remember { mutableStateOf(apiKey.isBlank()) }
     var showKeyPlain by remember { mutableStateOf(false) }
+    var showMemoryDialog by remember { mutableStateOf(false) }
+    var showClearDialog by remember { mutableStateOf(false) }
     var modelSearch by remember { mutableStateOf("") }
     var inputText by remember { mutableStateOf("") }
     val listState = rememberLazyListState()
@@ -104,6 +114,14 @@ fun AiAssistantScreen(
         }
     }
 
+    val tokenLabel = if (ui.estimatedTokens >= 1000) {
+        "~${((ui.estimatedTokens / 100.0).roundToInt() / 10.0)}k tok"
+    } else if (ui.estimatedTokens > 0) {
+        "~${ui.estimatedTokens} tok"
+    } else {
+        if (apiKey.isBlank()) "未配置 Key" else "已就绪"
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -113,7 +131,7 @@ fun AiAssistantScreen(
     ) {
         PureHeaderBar(
             title = "AI 课表助手",
-            subtitle = "${provider.code}${modelId.ifBlank { "未选模型" }} · ${if (apiKey.isBlank()) "未配置 Key" else "已就绪"}",
+            subtitle = "${provider.code}${modelId.ifBlank { "未选模型" }} · $tokenLabel",
             onBack = onBack,
             actions = {
                 IconButton(onClick = { showConfig = !showConfig }) {
@@ -124,10 +142,10 @@ fun AiAssistantScreen(
                         modifier = Modifier.size(20.dp)
                     )
                 }
-                IconButton(onClick = { vm.clearChat() }) {
+                IconButton(onClick = { showClearDialog = true }) {
                     Icon(
                         GlintIcons.Sweep,
-                        contentDescription = "清空对话",
+                        contentDescription = "清除对话或记忆",
                         tint = colors.textSecondary,
                         modifier = Modifier.size(20.dp)
                     )
@@ -135,27 +153,81 @@ fun AiAssistantScreen(
             }
         )
 
+        // Compact status bar with quick Memory & Compress actions
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(colors.card)
+                    .border(0.7.dp, colors.border, RoundedCornerShape(10.dp))
+                    .clickable { showMemoryDialog = true }
+                    .padding(horizontal = 10.dp, vertical = 5.dp)
+            ) {
+                Text(
+                    "记忆 (${memories.size})",
+                    fontSize = 11.5.sp,
+                    color = colors.textPrimary,
+                    fontWeight = FontWeight.Medium
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(if (ui.hasSummary) colors.accentSoft else colors.card)
+                    .border(0.7.dp, if (ui.hasSummary) colors.accent.copy(alpha = 0.4f) else colors.border, RoundedCornerShape(10.dp))
+                    .clickable(enabled = !ui.compacting && !ui.loading && ui.messages.size >= 4) { vm.compactNow() }
+                    .padding(horizontal = 10.dp, vertical = 5.dp)
+            ) {
+                Text(
+                    if (ui.compacting) "压缩中..." else if (ui.hasSummary) "已压缩 · 再压缩" else "压缩上下文",
+                    fontSize = 11.5.sp,
+                    color = if (ui.hasSummary) colors.accent else colors.textSecondary,
+                    fontWeight = FontWeight.Medium
+                )
+            }
+            Spacer(Modifier.weight(1f))
+            Text(
+                if (showConfig) "收起配置" else "配置/测连",
+                fontSize = 11.5.sp,
+                color = colors.accent,
+                modifier = Modifier.clickable { showConfig = !showConfig }.padding(4.dp)
+            )
+        }
+
         AnimatedVisibility(visible = showConfig) {
             PureCard(
-                modifier = Modifier
-                    .padding(horizontal = 14.dp, vertical = 6.dp)
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp)
             ) {
                 Column(
-                    modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    modifier = Modifier
+                        .heightIn(max = 420.dp)
+                        .verticalScroll(rememberScrollState())
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(9.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("API 接口配置", fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = colors.textPrimary)
-                        Text(
-                            "收起",
-                            fontSize = 12.sp,
-                            color = colors.accent,
-                            modifier = Modifier.clickable { showConfig = false }.padding(4.dp)
-                        )
+                    Text("快捷预设", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        PresetChip("OpenAI") {
+                            AiMcpPrefs.setProviderType(context, AiProviderType.OPENAI)
+                            AiMcpPrefs.setBaseUrl(context, "https://api.openai.com/v1")
+                            AiMcpPrefs.setModelId(context, "gpt-4o-mini")
+                        }
+                        PresetChip("DeepSeek") {
+                            AiMcpPrefs.setProviderType(context, AiProviderType.OPENAI)
+                            AiMcpPrefs.setBaseUrl(context, "https://api.deepseek.com/v1")
+                            AiMcpPrefs.setModelId(context, "deepseek-chat")
+                        }
+                        PresetChip("Anthropic") {
+                            AiMcpPrefs.setProviderType(context, AiProviderType.ANTHROPIC)
+                            AiMcpPrefs.setBaseUrl(context, "https://api.anthropic.com/v1")
+                            AiMcpPrefs.setModelId(context, "claude-3-5-sonnet-latest")
+                        }
                     }
 
                     PureSegmentedControl(
@@ -198,38 +270,66 @@ fun AiAssistantScreen(
                         colors = aiFieldColors(colors)
                     )
 
+                    OutlinedTextField(
+                        value = modelId,
+                        onValueChange = { AiMcpPrefs.setModelId(context, it) },
+                        label = { Text("模型 ID", fontSize = 12.sp) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = aiFieldColors(colors)
+                    )
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        OutlinedTextField(
-                            value = modelId,
-                            onValueChange = { AiMcpPrefs.setModelId(context, it) },
-                            label = { Text("模型 ID", fontSize = 12.sp) },
-                            singleLine = true,
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.weight(1f),
-                            colors = aiFieldColors(colors)
-                        )
                         OutlinedButton(
                             onClick = { vm.fetchModels() },
                             enabled = !ui.fetchingModels,
                             shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.height(50.dp)
+                            modifier = Modifier.weight(1f).height(42.dp)
                         ) {
                             if (ui.fetchingModels) {
-                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                                CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
                             } else {
-                                Icon(GlintIcons.Refresh, null, modifier = Modifier.size(16.dp))
+                                Icon(GlintIcons.Refresh, null, modifier = Modifier.size(15.dp))
                                 Spacer(Modifier.width(4.dp))
                                 Text("拉取模型", fontSize = 12.sp)
+                            }
+                        }
+                        OutlinedButton(
+                            onClick = { vm.testConnection() },
+                            enabled = !ui.testingConnection,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.weight(1f).height(42.dp)
+                        ) {
+                            if (ui.testingConnection) {
+                                CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
+                            } else {
+                                Text("测试连接", fontSize = 12.sp, color = colors.accent)
                             }
                         }
                     }
 
                     ui.modelFetchMessage?.let { msg ->
                         Text(msg, fontSize = 11.5.sp, color = colors.textSecondary)
+                    }
+                    ui.testConnectionMessage?.let { msg ->
+                        Text(
+                            msg,
+                            fontSize = 11.5.sp,
+                            color = if (ui.testConnectionOk) colors.success else colors.danger
+                        )
+                    }
+
+                    if (baseUrl.contains("deepseek", ignoreCase = true) || modelId.contains("deepseek", ignoreCase = true)) {
+                        Text(
+                            "提示：DeepSeek 官方模型支持多轮对话、并行工具修改与推理记忆（deepseek-reasoner）；如需上传课表截图，请切换至支持视觉的模型（如 gpt-4o / gemini / claude / qwen-vl）。",
+                            fontSize = 11.sp,
+                            lineHeight = 15.sp,
+                            color = colors.textSecondary
+                        )
                     }
 
                     if (cachedModels.isNotEmpty()) {
@@ -248,9 +348,7 @@ fun AiAssistantScreen(
                             modelSearch.isBlank() || it.contains(modelSearch, ignoreCase = true)
                         }.take(24)
                         Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             shown.forEach { m ->
@@ -259,11 +357,7 @@ fun AiAssistantScreen(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(10.dp))
                                         .background(if (selected) colors.accent else colors.cardSubtle)
-                                        .border(
-                                            0.8.dp,
-                                            if (selected) colors.accent else colors.border,
-                                            RoundedCornerShape(10.dp)
-                                        )
+                                        .border(0.8.dp, if (selected) colors.accent else colors.border, RoundedCornerShape(10.dp))
                                         .clickable { AiMcpPrefs.setModelId(context, m) }
                                         .padding(horizontal = 10.dp, vertical = 6.dp)
                                 ) {
@@ -278,6 +372,13 @@ fun AiAssistantScreen(
                             }
                         }
                     }
+
+                    SwitchRow(
+                        title = "长对话自动压缩上下文",
+                        subtitle = "自动剥离旧截图 Base64，超长对话滚动生成摘要，防止 Token 暴涨",
+                        checked = autoCompact,
+                        onCheckedChange = { AiMcpPrefs.setAiAutoCompact(context, it) }
+                    )
 
                     SwitchRow(
                         title = "所有修改操作均需我手动确认",
@@ -326,7 +427,7 @@ fun AiAssistantScreen(
                 }
             }
 
-            if (ui.loading || ui.loadingStatus != null) {
+            if (ui.loading || ui.compacting || ui.loadingStatus != null) {
                 item {
                     Row(
                         modifier = Modifier
@@ -416,14 +517,14 @@ fun AiAssistantScreen(
                 OutlinedTextField(
                     value = inputText,
                     onValueChange = { inputText = it },
-                    placeholder = { Text("发指令或上传课表/考试截图…", fontSize = 13.sp, color = colors.textMuted) },
+                    placeholder = { Text("发指令、聊天或上传截图…", fontSize = 13.sp, color = colors.textMuted) },
                     maxLines = 4,
                     shape = RoundedCornerShape(16.dp),
                     modifier = Modifier.weight(1f),
                     colors = aiFieldColors(colors)
                 )
 
-                val isBusy = ui.loading
+                val isBusy = ui.loading || ui.compacting
                 Box(
                     modifier = Modifier
                         .size(44.dp)
@@ -454,6 +555,169 @@ fun AiAssistantScreen(
             }
         }
     }
+
+    if (showMemoryDialog) {
+        MemoryManagerDialog(
+            memories = memories,
+            onAdd = { AiMcpPrefs.addMemory(context, it) },
+            onDelete = { AiMcpPrefs.deleteMemory(context, it) },
+            onClearAll = { vm.clearAllMemories() },
+            onDismiss = { showMemoryDialog = false }
+        )
+    }
+
+    if (showClearDialog) {
+        AlertDialog(
+            onDismissRequest = { showClearDialog = false },
+            containerColor = colors.card,
+            shape = RoundedCornerShape(22.dp),
+            title = { Text("清除数据", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "请选择要清除的范围（不会影响课表课程与待办）：",
+                        fontSize = 12.5.sp,
+                        color = colors.textSecondary
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            vm.clearChat(clearSummary = true)
+                            showClearDialog = false
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp)
+                    ) { Text("仅清空当前对话与摘要", fontSize = 13.sp, color = colors.textPrimary) }
+                    OutlinedButton(
+                        onClick = {
+                            vm.clearAllMemories()
+                            showClearDialog = false
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp)
+                    ) { Text("仅清空全部本地记忆（${memories.size} 条）", fontSize = 13.sp, color = colors.textPrimary) }
+                    OutlinedButton(
+                        onClick = {
+                            vm.resetAll()
+                            showClearDialog = false
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp)
+                    ) { Text("全部重置（对话 + 记忆）", fontSize = 13.sp, color = colors.danger) }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showClearDialog = false }) { Text("取消", color = colors.textSecondary) }
+            }
+        )
+    }
+}
+
+@Composable
+private fun PresetChip(label: String, onClick: () -> Unit) {
+    val colors = LocalPureColors.current
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(colors.accentSoft)
+            .clickable { onClick() }
+            .padding(horizontal = 10.dp, vertical = 5.dp)
+    ) {
+        Text(label, fontSize = 11.5.sp, color = colors.accent, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+@Composable
+private fun MemoryManagerDialog(
+    memories: List<AiMemoryItem>,
+    onAdd: (String) -> Unit,
+    onDelete: (String) -> Unit,
+    onClearAll: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val colors = LocalPureColors.current
+    var draft by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = colors.card,
+        shape = RoundedCornerShape(22.dp),
+        title = {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("本地 AI 记忆 (${memories.size}/30)", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary)
+                if (memories.isNotEmpty()) {
+                    Text(
+                        "清空",
+                        fontSize = 12.sp,
+                        color = colors.danger,
+                        modifier = Modifier.clickable { onClearAll() }.padding(4.dp)
+                    )
+                }
+            }
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    "记忆仅保存在本机，后续每次对话自动注入。切勿存放密码或 API Key。",
+                    fontSize = 11.5.sp,
+                    color = colors.textSecondary
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(
+                        value = draft,
+                        onValueChange = { draft = it },
+                        placeholder = { Text("例如：周三下午不排课", fontSize = 12.sp) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.weight(1f),
+                        colors = aiFieldColors(colors)
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            if (draft.isNotBlank()) {
+                                onAdd(draft)
+                                draft = ""
+                            }
+                        },
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.height(48.dp)
+                    ) { Text("添加", fontSize = 12.sp) }
+                }
+                if (memories.isEmpty()) {
+                    Text("暂无记忆。你可以手动添加，或在聊天里说「记住我……」。", fontSize = 12.sp, color = colors.textMuted)
+                } else {
+                    Column(
+                        modifier = Modifier.heightIn(max = 220.dp).verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        memories.forEach { m ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(colors.cardSubtle)
+                                    .padding(horizontal = 10.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(m.content, fontSize = 12.sp, color = colors.textPrimary, modifier = Modifier.weight(1f))
+                                Icon(
+                                    GlintIcons.Close,
+                                    contentDescription = "删除记忆",
+                                    tint = colors.textMuted,
+                                    modifier = Modifier.size(16.dp).clickable { onDelete(m.id) }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("完成", color = colors.accent, fontWeight = FontWeight.SemiBold) }
+        }
+    )
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -467,7 +731,7 @@ private fun AiEmptyState(
         "看看今天和明天有什么课",
         "设置国庆 10月1日-7日 放假，10月10日补周三课",
         "切换为小米风格并开启流光棱镜液态玻璃",
-        "把默认课前提醒改为提前 20 分钟并静音"
+        "记住我喜欢莫兰迪柔和配色，并把课前提醒改成提前20分钟静音"
     )
     PureCard {
         Column(
@@ -476,10 +740,10 @@ private fun AiEmptyState(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(GlintIcons.Sparkles, null, tint = colors.accent, modifier = Modifier.size(20.dp))
-                Text("支持 o/ 与 a/ 多模态 API", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = colors.textPrimary)
+                Text("支持 o/ (含 DeepSeek) 与 a/ API", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = colors.textPrimary)
             }
             Text(
-                "可以直接上传课表/考试通知截图，或用自然语言控制课程增删改、放假调休、精准时间考试、待办作业、自动化规则（含雹解冻/冻结）以及所有外观设置。",
+                "支持正常多轮对话、一次性并行执行多项修改、本地记忆与长对话自动压缩；也可以直接上传课表或考试截图识别录入。",
                 fontSize = 12.5.sp,
                 lineHeight = 18.sp,
                 color = colors.textSecondary
@@ -517,6 +781,21 @@ private fun AiEmptyState(
 @Composable
 private fun AiBubbleView(bubble: AiChatBubble) {
     val colors = LocalPureColors.current
+    if (bubble.isSystemNote) {
+        Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Text(
+                bubble.text,
+                fontSize = 11.sp,
+                color = colors.textMuted,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(colors.cardSubtle)
+                    .padding(horizontal = 10.dp, vertical = 4.dp)
+            )
+        }
+        return
+    }
+
     Column(
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = if (bubble.isUser) Alignment.End else Alignment.Start,
@@ -635,19 +914,13 @@ private fun ConfirmToolCard(
                 )
             }
             Text(pending.readableSummary, fontSize = 13.sp, color = colors.textPrimary, fontWeight = FontWeight.Medium)
-            Text(
-                "工具：${pending.call.name}",
-                fontSize = 11.sp,
-                color = colors.textSecondary
-            )
+            Text("工具：${pending.call.name}", fontSize = 11.sp, color = colors.textSecondary)
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(
                     onClick = onDeny,
                     modifier = Modifier.weight(1f),
                     shape = RoundedCornerShape(12.dp)
-                ) {
-                    Text("拒绝", fontSize = 12.5.sp, color = colors.textSecondary)
-                }
+                ) { Text("拒绝", fontSize = 12.5.sp, color = colors.textSecondary) }
                 Box(
                     modifier = Modifier
                         .weight(1f)

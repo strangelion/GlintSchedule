@@ -124,4 +124,49 @@ class AiApiClientCodecTest {
         assertEquals("update_app_settings", parsed.toolCalls[0].name)
         assertEquals("HYPEROS", parsed.toolCalls[0].arguments["systemStyle"]!!.jsonPrimitive.content)
     }
+
+    @Test
+    fun `supports deepseek endpoint and reasoning_content round trip`() {
+        val ds = AiProtocolCodec.resolveEndpoints(AiProviderType.OPENAI, "https://api.deepseek.com/v1")
+        assertEquals("https://api.deepseek.com/v1/models", ds.modelsUrl)
+        assertEquals("https://api.deepseek.com/v1/chat/completions", ds.chatUrl)
+
+        val resp = """
+            {
+              "choices": [{
+                "finish_reason": "tool_calls",
+                "message": {
+                  "role": "assistant",
+                  "content": "",
+                  "reasoning_content": "先查询课程再应用 CSS 主题",
+                  "tool_calls": [{
+                    "id": "call_ds_1",
+                    "type": "function",
+                    "function": {"name": "get_app_settings", "arguments": "{}"}
+                  }]
+                }
+              }]
+            }
+        """.trimIndent()
+        val parsed = AiProtocolCodec.parseOpenAiChatResponse(resp).getOrThrow()
+        assertEquals("先查询课程再应用 CSS 主题", parsed.reasoningContent)
+
+        val req = AiProtocolCodec.buildOpenAiChatRequest(
+            model = "deepseek-reasoner",
+            systemPrompt = "sys",
+            messages = listOf(
+                AiWireMessage(AiRole.USER, text = "改个主题"),
+                AiWireMessage(
+                    AiRole.ASSISTANT,
+                    text = "",
+                    toolCalls = parsed.toolCalls,
+                    reasoningContent = parsed.reasoningContent
+                ),
+                AiWireMessage(AiRole.TOOL, text = "{}", toolCallId = "call_ds_1", toolName = "get_app_settings")
+            ),
+            tools = GlintToolSchemas.toOpenAiToolsJson()
+        )
+        val assistantMsg = req["messages"]!!.jsonArray[2].jsonObject
+        assertEquals("先查询课程再应用 CSS 主题", assistantMsg["reasoning_content"]!!.jsonPrimitive.content)
+    }
 }

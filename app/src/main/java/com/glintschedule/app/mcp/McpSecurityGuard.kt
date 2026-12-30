@@ -3,6 +3,10 @@ package com.glintschedule.app.mcp
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.io.File
+import java.net.Inet4Address
+import java.net.Inet6Address
+import java.net.InetAddress
 import java.net.URI
 import java.security.MessageDigest
 import java.util.ArrayDeque
@@ -23,14 +27,22 @@ data class BannedIpEntry(
     val bannedUntilMs: Long
 )
 
+data class DeviceFingerprintInfo(
+    val fingerprint: String,
+    val macAddress: String?,
+    val macSource: String,
+    val normalizedIp: String
+)
+
 /**
- * Pure-Kotlin security guard protecting the LAN MCP HTTP server against:
- * - Public/non-LAN source IPs (RFC1918 + loopback allowlist)
- * - DNS Rebinding (strict Host header validation)
+ * Pure-Kotlin security guard protecting the LAN/IPv6 MCP HTTP server against:
+ * - Unauthorized source IPs (RFC1918 + loopback + IPv6 loopback/ULA/link-local/same-/64 subnet)
+ * - DNS Rebinding (strict IPv4/IPv6 Host header validation)
  * - Browser CSRF / LAN drive-by scanning (strict Origin header validation)
- * - Timing attacks & URL token leakage (constant-time Bearer header comparison; query tokens rejected)
+ * - Timing attacks & URL token leakage (constant-time Bearer comparison; query tokens rejected)
  * - Brute-force auth guessing (5 consecutive failures -> 15 min IP ban)
  * - Request flooding / abuse (sliding-window per-IP rate limiting: 60 req/min, 20 write/min)
+ * - Device spoofing / rogue clients (EUI-64 MAC / ARP lookup + SHA-256 device fingerprint)
  * - Zero-visibility intrusion attempts (in-memory ring buffer audit log of last 30 requests)
  */
 class McpSecurityGuard(
@@ -64,30 +76,213 @@ class McpSecurityGuard(
         }
     }
 
-    /**
-     * Strictly allows only loopback (127/8, ::1) and RFC1918 private LAN ranges
-     * (10/8, 172.16/12, 192.168/16).
-     */
-    fun isAllowedLanIp(rawIp: String): Boolean {
+    /** Parse numeric IPv4 or IPv6 literal without triggering DNS resolution. */
+    fun parseNumericIp(rawIp: String): InetAddress? {
         val ip = normalizeIp(rawIp)
-        if (ip == "::1" || ip == "0:0:0:0:0:0:0:1") return true
-        val parts = ip.split('.')
-        if (parts.size != 4) return false
-        val octets = parts.map { p -> p.toIntOrNull()?.takeIf { it in 0..255 } ?: return false }
-        val a = octets[0]
-        val b = octets[1]
-        return when {
-            a == 127 -> true
-            a == 10 -> true
-            a == 172 && b in 16..31 -> true
-            a == 192 && b == 168 -> true
-            else -> false
+        if (ip.isEmpty()) return null
+        val isV4Literal = ip.all { it.isDigit() || it == '.' }
+        val isV6Literal = ip.contains(':') && ip.all { it.isDigit() || it in 'a'..'f' || it in 'A'..'F' || it == ':' || it == '.' }
+        if (!isV4Literal && !isV6Literal) return null
+        return runCatching { InetAddress.getByName(ip) }.getOrNull()
+    }
+
+    /** Canonical string form for IPv4/IPv6 literal comparison (handles compressed IPv6). */
+    fun canonicalIpString(rawIp: String): String? {
+        val addr = parseNumericIp(rawIp) ?: return null
+        return when (addr) {
+            is Inet4Address -> addr.hostAddress
+            is Inet6Address -> {
+                val b = addr.address
+                // Map IPv4-mapped IPv6 (::ffff:a.b.c.d) to dotted IPv4
+                if (isIpv4MappedBytes(b)) {
+                    "${b[12].toInt() and 0xFF}.${b[13].toInt() and 0xFF}.${b[14].toInt() and 0xFF}.${b[15].toInt() and 0xFF}"
+                } else {
+                    (0 until 8).joinToString(":") { i ->
+                        val hi = b[i * 2].toInt() and 0xFF
+                        val lo = b[i * 2 + 1].toInt() and 0xFF
+                        ((hi shl 8) or lo).toString(16)
+                    }
+                }
+            }
+            else -> normalizeIp(rawIp).lowercase()
+        }
+    }
+
+    /** Returns the first 64 bits of an IPv6 address as 4 normalized hex groups, e.g. "2408:821b:53a0:3dd0". */
+    fun extractIpv6Prefix64(rawIp: String): String? {
+        val addr = parseNumericIp(rawIp) as? Inet6Address ?: return null
+        val b = addr.address
+        if (isIpv4MappedBytes(b)) return null
+        return (0 until 4).joinToString(":") { i ->
+            val hi = b[i * 2].toInt() and 0xFF
+            val lo = b[i * 2 + 1].toInt() and 0xFF
+            ((hi shl 8) or lo).toString(16)
         }
     }
 
     /**
+     * Extracts the IEEE 802 48-bit MAC address from an EUI-64 SLAAC IPv6 address (RFC 4291).
+     * Returns uppercase colon-separated format (e.g., "62:CC:AB:AE:B7:F4") or null for privacy/non-EUI-64 addresses.
+     */
+    fun extractEui64MacFromIpv6(rawIp: String): String? {
+        val addr = parseNumericIp(rawIp) as? Inet6Address ?: return null
+        val b = addr.address
+        if (isIpv4MappedBytes(b)) return null
+        if ((b[11].toInt() and 0xFF) != 0xFF || (b[12].toInt() and 0xFF) != 0xFE) return null
+        val macBytes = byteArrayOf(
+            (b[8].toInt() xor 0x02).toByte(),
+            b[9],
+            b[10],
+            b[13],
+            b[14],
+            b[15]
+        )
+        return macBytes.joinToString(":") { "%02X".format(it.toInt() and 0xFF) }
+    }
+
+    /**
+     * Best-effort lookup in /proc/net/arp. Works on older/custom ROMs; on Android 11-16
+     * SELinux blocks /proc/net/arp so this cleanly returns null (never fabricates a MAC).
+     */
+    fun tryResolveSystemArpMac(rawIp: String): String? {
+        val target = normalizeIp(rawIp)
+        if (!target.contains('.')) return null
+        return runCatching {
+            val file = File("/proc/net/arp")
+            if (!file.canRead()) return null
+            file.useLines { lines ->
+                lines.drop(1).forEach { line ->
+                    val cols = line.trim().split(Regex("\\s+"))
+                    if (cols.size >= 4 && cols[0] == target) {
+                        val mac = cols[3].uppercase()
+                        if (mac.matches(Regex("([0-9A-F]{2}:){5}[0-9A-F]{2}")) && mac != "00:00:00:00:00:00") {
+                            return@runCatching mac
+                        }
+                    }
+                }
+                null
+            }
+        }.getOrNull()
+    }
+
+    /**
+     * Builds a deterministic SHA-256 device fingerprint (e.g., "FP-A1B2:C3D4:E5F6").
+     * Uses real MAC (EUI-64 or ARP) when available; otherwise binds to IP + client ID + User-Agent
+     * and reports the exact MAC availability source transparently.
+     */
+    fun computeDeviceFingerprint(
+        rawIp: String,
+        userAgent: String,
+        declaredClientId: String? = null,
+        arpMacOverride: String? = null
+    ): DeviceFingerprintInfo {
+        val normalized = normalizeIp(rawIp)
+        val eui64Mac = extractEui64MacFromIpv6(normalized)
+        val resolvedMac = when {
+            !arpMacOverride.isNullOrBlank() -> arpMacOverride.uppercase()
+            eui64Mac != null -> eui64Mac
+            else -> tryResolveSystemArpMac(normalized)
+        }
+        val macSource = when {
+            !arpMacOverride.isNullOrBlank() -> "ARP表"
+            eui64Mac != null -> "IPv6 EUI-64"
+            resolvedMac != null -> "ARP表"
+            else -> "系统SELinux隔离(IP+客户端指纹)"
+        }
+
+        val stableId = declaredClientId?.trim()?.take(80).orEmpty()
+        val ua = userAgent.trim().take(120)
+        val material = if (resolvedMac != null) {
+            "MAC=$resolvedMac|CID=$stableId|UA=$ua"
+        } else {
+            val ipKey = canonicalIpString(normalized) ?: normalized
+            "IP=$ipKey|CID=$stableId|UA=$ua"
+        }
+
+        val digest = MessageDigest.getInstance("SHA-256").digest(material.toByteArray(Charsets.UTF_8))
+        val hex = (0 until 6).joinToString("") { "%02X".format(digest[it].toInt() and 0xFF) }
+        val shortFp = "FP-${hex.substring(0, 4)}:${hex.substring(4, 8)}:${hex.substring(8, 12)}"
+        return DeviceFingerprintInfo(
+            fingerprint = shortFp,
+            macAddress = resolvedMac,
+            macSource = macSource,
+            normalizedIp = normalized
+        )
+    }
+
+    /**
+     * Backward-compatible RFC1918 IPv4 + loopback IPv6 check.
+     */
+    fun isAllowedLanIp(rawIp: String): Boolean = isAllowedClientIp(
+        rawIp = rawIp,
+        enableIpv6 = true,
+        allowGlobalIpv6 = false,
+        localIpv6Prefixes64 = emptySet()
+    )
+
+    /**
+     * Comprehensive IPv4 + IPv6 client allowlist check:
+     * - IPv4: loopback (127/8) and RFC1918 (10/8, 172.16/12, 192.168/16)
+     * - IPv6 (when enableIpv6=true):
+     *   - loopback (::1)
+     *   - ULA (fc00::/7)
+     *   - link-local (fe80::/10)
+     *   - same Wi-Fi / LAN /64 subnet prefix
+     *   - global unicast (2000::/3) only when allowGlobalIpv6=true
+     */
+    fun isAllowedClientIp(
+        rawIp: String,
+        enableIpv6: Boolean,
+        allowGlobalIpv6: Boolean,
+        localIpv6Prefixes64: Set<String>
+    ): Boolean {
+        val ip = normalizeIp(rawIp)
+        if (ip.isEmpty()) return false
+        val addr = parseNumericIp(ip) ?: return false
+
+        if (addr is Inet4Address) {
+            val b = addr.address
+            val a = b[0].toInt() and 0xFF
+            val c = b[1].toInt() and 0xFF
+            return when {
+                a == 127 -> true
+                a == 10 -> true
+                a == 172 && c in 16..31 -> true
+                a == 192 && c == 168 -> true
+                else -> false
+            }
+        }
+
+        if (addr is Inet6Address) {
+            val b = addr.address
+            if (isIpv4MappedBytes(b)) {
+                val v4 = "${b[12].toInt() and 0xFF}.${b[13].toInt() and 0xFF}.${b[14].toInt() and 0xFF}.${b[15].toInt() and 0xFF}"
+                return isAllowedClientIp(v4, enableIpv6, allowGlobalIpv6, localIpv6Prefixes64)
+            }
+            if (!enableIpv6) return false
+            if (addr.isLoopbackAddress) return true
+
+            val first = b[0].toInt() and 0xFF
+            val second = b[1].toInt() and 0xFF
+            // Unique Local Address (fc00::/7)
+            if ((first and 0xFE) == 0xFC) return true
+            // Link-Local (fe80::/10)
+            if (first == 0xFE && (second and 0xC0) == 0x80) return true
+
+            // Same /64 LAN subnet prefix (SLAAC / campus / home Wi-Fi IPv6)
+            val prefix64 = extractIpv6Prefix64(ip)
+            if (prefix64 != null && prefix64 in localIpv6Prefixes64) return true
+
+            // Cross-network global unicast (2000::/3) only when explicitly permitted
+            if (allowGlobalIpv6 && (first and 0xE0) == 0x20) return true
+            return false
+        }
+        return false
+    }
+
+    /**
      * Anti-DNS-Rebinding guard: Host header must match localhost, loopback, or one of
-     * the device's active LAN IPv4 addresses (optionally with :expectedPort).
+     * the device's active LAN IPv4 / IPv6 addresses (optionally with :expectedPort).
      */
     fun isValidHostHeader(
         hostHeader: String?,
@@ -102,7 +297,7 @@ class McpSecurityGuard(
         if (raw.startsWith("[")) {
             val closeIdx = raw.indexOf(']')
             if (closeIdx <= 1) return false
-            hostOnly = raw.substring(1, closeIdx)
+            hostOnly = raw.substring(1, closeIdx).substringBefore('%')
             val rest = raw.substring(closeIdx + 1)
             portPart = when {
                 rest.isEmpty() -> null
@@ -121,28 +316,29 @@ class McpSecurityGuard(
         }
 
         if (portPart != null && portPart != expectedPort) return false
-        val allowed = buildSet {
-            add("localhost")
-            add("127.0.0.1")
-            add("::1")
-            add("0:0:0:0:0:0:0:1")
-            allowedLanHosts.forEach { add(normalizeIp(it).lowercase()) }
-        }
-        return hostOnly in allowed
+        return isAllowedHostValue(hostOnly, allowedLanHosts)
     }
 
     /**
      * Anti-CSRF guard: native MCP clients omit Origin (allowed).
-     * If a browser attaches Origin, only same-LAN / loopback origins are accepted.
+     * If a browser attaches Origin, only same-LAN / loopback IPv4 or IPv6 origins are accepted.
      */
     fun isAllowedOriginHeader(originHeader: String?, allowedLanHosts: Set<String>): Boolean {
         val raw = originHeader?.trim()
         if (raw.isNullOrEmpty()) return true
         val uri = runCatching { URI(raw) }.getOrNull() ?: return false
-        val host = uri.host?.lowercase()?.removePrefix("[")?.removeSuffix("]") ?: return false
-        if (host == "localhost" || host == "127.0.0.1" || host == "::1") return true
-        val normalized = normalizeIp(host).lowercase()
-        return allowedLanHosts.any { normalizeIp(it).lowercase() == normalized }
+        val host = uri.host?.lowercase()?.removePrefix("[")?.removeSuffix("]")?.substringBefore('%') ?: return false
+        return isAllowedHostValue(host, allowedLanHosts)
+    }
+
+    private fun isAllowedHostValue(hostOnly: String, allowedLanHosts: Set<String>): Boolean {
+        if (hostOnly == "localhost" || hostOnly == "127.0.0.1" || hostOnly == "::1") return true
+        val canonicalCandidate = canonicalIpString(hostOnly)
+        if (canonicalCandidate == "0:0:0:0:0:0:0:1") return true
+        return allowedLanHosts.any { allowed ->
+            val clean = normalizeIp(allowed).lowercase()
+            clean == hostOnly || (canonicalCandidate != null && canonicalIpString(clean) == canonicalCandidate)
+        }
     }
 
     /** Rejects any token passed via URL query string to prevent history/log leakage. */
@@ -195,6 +391,15 @@ class McpSecurityGuard(
         }
     }
 
+    fun banIpImmediately(rawIp: String, nowMs: Long = System.currentTimeMillis()) {
+        val ip = normalizeIp(rawIp)
+        synchronized(lock) {
+            failureCounts.remove(ip)
+            bannedIps[ip] = nowMs + banDurationMs
+            publishBannedLocked(nowMs)
+        }
+    }
+
     fun recordAuthSuccess(rawIp: String) {
         val ip = normalizeIp(rawIp)
         synchronized(lock) {
@@ -219,10 +424,7 @@ class McpSecurityGuard(
         }
     }
 
-    /**
-     * Sliding 60-second window rate limiter.
-     * Returns true if allowed, false if client exceeded rate limit (HTTP 429).
-     */
+    /** Sliding 60-second window rate limiter. */
     fun checkRateLimit(
         rawIp: String,
         isWrite: Boolean,
@@ -262,7 +464,7 @@ class McpSecurityGuard(
             method = method.take(48),
             toolName = toolName?.take(48),
             allowed = allowed,
-            reason = reason.take(120)
+            reason = reason.take(140)
         )
         synchronized(lock) {
             auditBuffer.addFirst(entry)
@@ -305,4 +507,10 @@ class McpSecurityGuard(
             .map { BannedIpEntry(it.key, it.value) }
             .sortedByDescending { it.bannedUntilMs }
     }
+
+    private fun isIpv4MappedBytes(b: ByteArray): Boolean =
+        b.size == 16 &&
+            (0 until 10).all { b[it] == 0.toByte() } &&
+            b[10] == 0xFF.toByte() &&
+            b[11] == 0xFF.toByte()
 }

@@ -36,13 +36,15 @@ data class AiWireMessage(
     val imageBase64Jpeg: String? = null,
     val toolCalls: List<AiToolCall> = emptyList(),
     val toolCallId: String? = null,
-    val toolName: String? = null
+    val toolName: String? = null,
+    val reasoningContent: String? = null
 )
 
 data class AiAssistantTurn(
     val text: String,
     val toolCalls: List<AiToolCall>,
-    val stopReason: String? = null
+    val stopReason: String? = null,
+    val reasoningContent: String? = null
 )
 
 data class AiEndpoints(
@@ -172,6 +174,10 @@ object AiProtocolCodec {
                         put("role", "assistant")
                         if (msg.text.isNotEmpty() || msg.toolCalls.isEmpty()) {
                             put("content", msg.text)
+                        }
+                        // Preserve reasoning_content for DeepSeek reasoner multi-turn tool calls
+                        if (msg.reasoningContent != null) {
+                            put("reasoning_content", msg.reasoningContent)
                         }
                         if (msg.toolCalls.isNotEmpty()) {
                             put("tool_calls", buildJsonArray {
@@ -320,7 +326,13 @@ object AiProtocolCodec {
             }.orEmpty()
 
             val stopReason = (choice["finish_reason"] as? JsonPrimitive)?.content
-            AiAssistantTurn(text = text.trim(), toolCalls = toolCalls, stopReason = stopReason)
+            val reasoningContent = (message["reasoning_content"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+            AiAssistantTurn(
+                text = text.trim(),
+                toolCalls = toolCalls,
+                stopReason = stopReason,
+                reasoningContent = reasoningContent
+            )
         }
     }
 
@@ -422,6 +434,77 @@ object AiApiClient {
                 throw IllegalStateException("接口已返回，但未解析到模型列表，请手动输入模型 ID")
             }
             models
+        }
+    }
+
+    /**
+     * Quick connectivity & API key test: checks GET /models with latency measurement,
+     * falling back to a minimal 1-turn chat ping when a gateway omits /models.
+     */
+    suspend fun testConnection(
+        provider: AiProviderType,
+        baseUrl: String,
+        apiKey: String,
+        model: String
+    ): Result<String> = withContext(Dispatchers.IO) {
+        if (apiKey.isBlank()) {
+            return@withContext Result.failure(IllegalArgumentException("请先填写 API Key"))
+        }
+        val t0 = System.currentTimeMillis()
+        val endpoints = AiProtocolCodec.resolveEndpoints(provider, baseUrl)
+        val modelsRes = executeHttp(
+            urlStr = endpoints.modelsUrl,
+            method = "GET",
+            provider = provider,
+            apiKey = apiKey,
+            bodyJson = null
+        )
+        if (modelsRes.isSuccess) {
+            val ms = System.currentTimeMillis() - t0
+            val models = AiProtocolCodec.parseModelsResponse(modelsRes.getOrThrow())
+            val matchText = when {
+                model.isBlank() -> "（请继续选择模型）"
+                models.isEmpty() -> ""
+                model in models -> "，已匹配 $model"
+                else -> "，但列表未见 $model"
+            }
+            return@withContext Result.success("连接成功 (${ms}ms) · 发现 ${models.size} 个模型$matchText")
+        }
+
+        // Fallback: minimal ping request for gateways that disable /models
+        if (model.isBlank()) return@withContext Result.failure(modelsRes.exceptionOrNull()!!)
+        val pingBody = when (provider) {
+            AiProviderType.OPENAI -> buildJsonObject {
+                put("model", model)
+                put("max_tokens", 8)
+                put("messages", buildJsonArray {
+                    add(buildJsonObject {
+                        put("role", "user")
+                        put("content", "hi")
+                    })
+                })
+            }
+            AiProviderType.ANTHROPIC -> buildJsonObject {
+                put("model", model)
+                put("max_tokens", 8)
+                put("messages", buildJsonArray {
+                    add(buildJsonObject {
+                        put("role", "user")
+                        put("content", "hi")
+                    })
+                })
+            }
+        }
+        val pingRes = executeHttp(
+            urlStr = endpoints.chatUrl,
+            method = "POST",
+            provider = provider,
+            apiKey = apiKey,
+            bodyJson = pingBody.toString()
+        )
+        pingRes.map {
+            val ms = System.currentTimeMillis() - t0
+            "连接成功 (${ms}ms) · $model 对话接口正常"
         }
     }
 

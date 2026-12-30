@@ -12,18 +12,18 @@ import org.junit.Test
 class GlintToolEngineSchemaTest {
 
     @Test
-    fun `exposes 18 unique valid tools across openai anthropic and mcp schemas`() {
+    fun `exposes 20 unique valid tools across openai anthropic and mcp schemas`() {
         val specs = GlintToolSchemas.allSpecs
-        assertEquals(18, specs.size)
+        assertEquals(20, specs.size)
         assertEquals(specs.size, specs.map { it.name }.toSet().size)
 
         val openAiTools = GlintToolSchemas.toOpenAiToolsJson()
         val anthropicTools = GlintToolSchemas.toAnthropicToolsJson()
         val mcpReadOnly = GlintToolSchemas.toMcpToolsJson(allowWrite = false, allowDelete = false)
 
-        assertEquals(18, openAiTools.size)
-        assertEquals(18, anthropicTools.size)
-        assertEquals(18, mcpReadOnly.size)
+        assertEquals(20, openAiTools.size)
+        assertEquals(20, anthropicTools.size)
+        assertEquals(20, mcpReadOnly.size)
 
         val upsertMcp = mcpReadOnly.first {
             it.jsonObject["name"]!!.jsonPrimitive.content == "upsert_course"
@@ -36,6 +36,9 @@ class GlintToolEngineSchemaTest {
         }.jsonObject
         assertTrue(deleteMcp["description"]!!.jsonPrimitive.content.contains("禁止远程删除"))
         assertEquals(true, deleteMcp["annotations"]!!.jsonObject["destructiveHint"]!!.jsonPrimitive.boolean)
+
+        assertNotNull(GlintToolSchemas.specByName("save_memory"))
+        assertNotNull(GlintToolSchemas.specByName("manage_memory"))
     }
 
     @Test
@@ -57,12 +60,15 @@ class GlintToolEngineSchemaTest {
     }
 
     @Test
-    fun `settings schema never contains api key or mcp token fields`() {
+    fun `settings schema supports theme css and never exposes api key or mcp token`() {
         val getSettings = GlintToolSchemas.specByName("get_app_settings")!!
         val updateSettings = GlintToolSchemas.specByName("update_app_settings")!!
         val updateKeys = updateSettings.parametersSchema["properties"]!!.jsonObject.keys
-        val readDesc = getSettings.description.lowercase()
+        assertTrue(updateKeys.contains("themeCss"))
+        assertTrue(updateKeys.contains("paletteHexes"))
+        assertTrue(updateKeys.contains("syncPaletteToCourses"))
+        assertTrue(updateKeys.contains("resetThemeCss"))
         assertTrue(updateKeys.none { it.contains("key", true) || it.contains("token", true) || it.contains("secret", true) })
-        assertTrue(readDesc.contains("不含"))
+        assertTrue(getSettings.description.lowercase().contains("不含"))
     }
 }

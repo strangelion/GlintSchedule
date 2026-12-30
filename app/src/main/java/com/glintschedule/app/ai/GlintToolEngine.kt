@@ -503,8 +503,41 @@ object GlintToolSchemas {
                     "wallpaperDimAlpha" to numProp("壁纸压暗透明度 0.05..0.75"),
                     "widgetHideFinished" to boolProp("小组件隐藏已结束课程"),
                     "widgetAutoTomorrow" to boolProp("小组件今日结束自动显示明日课程"),
-                    "islandMode" to enumStrProp(IslandMode.entries.map { it.name }, "灵动岛适配模式")
+                    "islandMode" to enumStrProp(IslandMode.entries.map { it.name }, "灵动岛适配模式"),
+                    "themeCss" to strProp("直接导入整段类 CSS 样式表（:root { --accent: #...; --card-style: soft; --palette: #..., #...; }），解析后立即生效"),
+                    "paletteHexes" to buildJsonObject {
+                        put("type", "array")
+                        put("description", "课程色板 HEX 数组（最多 24 色），如 [\"#6B8CAE\", \"#7FA695\"]")
+                        put("items", buildJsonObject { put("type", "string") })
+                    },
+                    "syncPaletteToCourses" to boolProp("设为 true 时将当前自定义色板一键重新分配给所有已有课程"),
+                    "resetThemeCss" to boolProp("设为 true 时将类 CSS 样式表恢复默认")
                 )
+            )
+        ),
+        GlintToolSpec(
+            name = "save_memory",
+            description = "将用户的长期偏好或背景信息保存到本机 AI 记忆库（上限 30 条，每条不超过 120 字），后续对话会自动携带。",
+            isWrite = true,
+            isDestructive = false,
+            parametersSchema = objectSchema(
+                properties = mapOf(
+                    "content" to strProp("要记住的内容，如：我是大二光电专业，周三下午不想排课，喜欢莫兰迪配色")
+                ),
+                required = listOf("content")
+            )
+        ),
+        GlintToolSpec(
+            name = "manage_memory",
+            description = "查看、删除单条或清空本机 AI 长期记忆。",
+            isWrite = true,
+            isDestructive = false,
+            parametersSchema = objectSchema(
+                properties = mapOf(
+                    "action" to enumStrProp(listOf("list", "delete", "clear_all"), "操作类型"),
+                    "memoryId" to strProp("delete 时必填的记忆 ID")
+                ),
+                required = listOf("action")
             )
         )
     )
@@ -613,6 +646,8 @@ class GlintToolEngine(
             val keys = args.keys.joinToString("、")
             "修改应用设置：$keys"
         }
+        "save_memory" -> "保存本机记忆：${args["content"]?.jsonPrimitive?.content.orEmpty().take(40)}"
+        "manage_memory" -> "管理本机记忆 (${args["action"]?.jsonPrimitive?.content.orEmpty()})"
         else -> "执行工具：$toolName"
     }
 
@@ -655,6 +690,8 @@ class GlintToolEngine(
                 "update_section_times" -> updateSectionTimes(args)
                 "update_automation_config" -> updateAutomationConfig(args)
                 "update_app_settings" -> updateAppSettings(args)
+                "save_memory" -> saveMemory(args)
+                "manage_memory" -> manageMemory(args, caller)
                 else -> errorResult("未实现的工具：$toolName")
             }
         }.getOrElse { e ->
@@ -856,6 +893,10 @@ class GlintToolEngine(
             put("widgetHideFinished", ThemePrefs.widgetHideFinished.value)
             put("widgetAutoTomorrow", ThemePrefs.widgetAutoTomorrow.value)
             put("islandMode", ThemePrefs.islandMode.value.name)
+            put("paletteHexes", buildJsonArray {
+                ThemePrefs.customPaletteHexes.value.forEach { add(JsonPrimitive(it)) }
+            })
+            put("themeCss", ThemeCssCodec.toCss(ThemePrefs.currentStyleSheet()))
             put("defaultAutomationPre", preConfigToJson(pre))
             put("defaultAutomationPost", postConfigToJson(post))
         }
@@ -1284,8 +1325,34 @@ class GlintToolEngine(
         }
     }
 
-    private fun updateAppSettings(args: JsonObject): ToolExecResult {
+    private suspend fun updateAppSettings(args: JsonObject): ToolExecResult {
         val applied = mutableListOf<String>()
+        val warnings = mutableListOf<String>()
+
+        if (args.bool("resetThemeCss") == true) {
+            ThemePrefs.resetStyleDefaults(context)
+            applied.add("样式表=已恢复默认")
+        }
+
+        args.str("themeCss")?.takeIf { it.isNotBlank() }?.let { rawCss ->
+            val safeCss = rawCss.take(4000)
+            val parsed = ThemeCssCodec.parseCss(safeCss, ThemePrefs.currentStyleSheet())
+            if (parsed.appliedCount > 0) {
+                ThemePrefs.applyStyleSheet(context, parsed.sheet)
+                applied.add("类CSS已应用(${parsed.appliedCount}项)")
+            }
+            warnings.addAll(parsed.warnings)
+        }
+
+        (args["paletteHexes"] as? JsonArray)?.let { arr ->
+            val hexes = arr.take(24).mapNotNull {
+                GlintToolSchemas.normalizeColorHex((it as? JsonPrimitive)?.content)
+            }
+            if (hexes.isNotEmpty()) {
+                ThemePrefs.setCustomPaletteHexes(context, hexes)
+                applied.add("课程色板=${hexes.size}色")
+            }
+        }
 
         args.str("themeMode")?.let { v ->
             AppThemeMode.entries.firstOrNull { it.name.equals(v, true) }?.let {
@@ -1357,11 +1424,24 @@ class GlintToolEngine(
             }
         }
 
-        if (applied.isEmpty()) return errorResult("未提供有效的应用设置字段")
+        if (args.bool("syncPaletteToCourses") == true) {
+            val count = repository.applyPaletteToAllCourses(ThemePrefs.customPaletteHexes.value)
+            applied.add("已同步配色至${count}门课")
+        }
+
+        if (applied.isEmpty()) {
+            return if (warnings.isNotEmpty()) errorResult("类 CSS 未生效：${warnings.joinToString("；")}")
+            else errorResult("未提供有效的应用设置字段")
+        }
         return ToolExecResult(
             true,
             "已更新设置：${applied.joinToString("、")}",
-            buildJsonObject { put("applied", buildJsonArray { applied.forEach { add(JsonPrimitive(it)) } }) }
+            buildJsonObject {
+                put("applied", buildJsonArray { applied.forEach { add(JsonPrimitive(it)) } })
+                if (warnings.isNotEmpty()) {
+                    put("warnings", buildJsonArray { warnings.forEach { add(JsonPrimitive(it)) } })
+                }
+            }
         )
     }
 
@@ -1486,6 +1566,57 @@ class GlintToolEngine(
         put("showChecklist", c.showChecklist)
         put("enableBroadcastIntent", c.enableBroadcastIntent)
         put("customBroadcastAction", c.customBroadcastAction)
+    }
+
+    private fun saveMemory(args: JsonObject): ToolExecResult {
+        val content = GlintToolSchemas.sanitizeText(args.str("content"), AiMcpPrefs.MAX_MEMORY_LENGTH)
+        if (content.isEmpty()) return errorResult("记忆内容不能为空")
+        val saved = AiMcpPrefs.addMemory(context, content)
+            ?: return errorResult("记忆保存失败")
+        return ToolExecResult(
+            true,
+            "已记住：$content",
+            buildJsonObject {
+                put("id", saved.id)
+                put("content", saved.content)
+                put("totalCount", AiMcpPrefs.aiMemories.value.size)
+            }
+        )
+    }
+
+    private fun manageMemory(args: JsonObject, caller: ToolCaller): ToolExecResult {
+        return when (args.str("action")?.lowercase()) {
+            "list" -> {
+                val items = AiMcpPrefs.aiMemories.value
+                ToolExecResult(
+                    true,
+                    "共 ${items.size} 条本机记忆",
+                    buildJsonArray {
+                        items.forEach { m ->
+                            add(buildJsonObject {
+                                put("id", m.id)
+                                put("content", m.content)
+                            })
+                        }
+                    }
+                )
+            }
+            "delete" -> {
+                val id = args.str("memoryId").orEmpty()
+                if (id.isEmpty()) return errorResult("缺少 memoryId")
+                val ok = AiMcpPrefs.deleteMemory(context, id)
+                if (ok) ToolExecResult(true, "已删除记忆 $id", buildJsonObject { put("deletedId", id) })
+                else errorResult("未找到记忆 $id")
+            }
+            "clear_all" -> {
+                if (caller == ToolCaller.LAN_MCP) {
+                    return errorResult("安全拦截：局域网 MCP 不允许清空全部本机记忆")
+                }
+                AiMcpPrefs.clearAllMemories(context)
+                ToolExecResult(true, "已清空全部本机记忆", buildJsonObject { put("cleared", true) })
+            }
+            else -> errorResult("不支持的 action，请使用 list / delete / clear_all")
+        }
     }
 
     private fun errorResult(msg: String) = ToolExecResult(

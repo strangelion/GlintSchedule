@@ -5,6 +5,9 @@ import android.util.Base64
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import java.security.SecureRandom
 
 enum class AiProviderType(
@@ -32,8 +35,40 @@ enum class AiProviderType(
     }
 }
 
+enum class McpWriteMode(val label: String) {
+    READ_ONLY("只读模式"),
+    ASK_ON_DEVICE("写入需同意"),
+    AUTO_ALLOW("自动写入");
+
+    companion object {
+        fun fromName(raw: String?): McpWriteMode =
+            entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: READ_ONLY
+    }
+}
+
+@Serializable
+data class TrustedMcpDevice(
+    val fingerprint: String,
+    val displayName: String,
+    val lastIp: String,
+    val macAddress: String? = null,
+    val macSource: String = "系统SELinux隔离",
+    val userAgent: String = "",
+    val firstSeenMs: Long,
+    val lastSeenMs: Long,
+    val requestCount: Int = 1,
+    val blocked: Boolean = false
+)
+
+@Serializable
+data class AiMemoryItem(
+    val id: String,
+    val content: String,
+    val createdAtMs: Long
+)
+
 /**
- * Local-only private storage for AI API configuration and LAN MCP security settings.
+ * Local-only private storage for AI API configuration and LAN/IPv6 MCP security settings.
  * Never exported to backups and never exposed through any AI/MCP tool.
  */
 object AiMcpPrefs {
@@ -49,17 +84,27 @@ object AiMcpPrefs {
     private const val KEY_CACHED_MODELS_OPENAI = "ai_cached_models_openai"
     private const val KEY_CACHED_MODELS_ANTHROPIC = "ai_cached_models_anthropic"
     private const val KEY_CONFIRM_ALL_WRITES = "ai_confirm_all_writes"
+    private const val KEY_AI_AUTO_COMPACT = "ai_auto_compact"
+    private const val KEY_AI_MEMORIES = "ai_memories"
+    const val MAX_MEMORY_ITEMS = 30
+    const val MAX_MEMORY_LENGTH = 120
 
     private const val KEY_MCP_PORT = "mcp_port"
     private const val KEY_MCP_TOKEN = "mcp_token"
+    private const val KEY_MCP_WRITE_MODE = "mcp_write_mode"
     private const val KEY_MCP_ALLOW_WRITE = "mcp_allow_write"
     private const val KEY_MCP_ALLOW_DELETE = "mcp_allow_delete"
     private const val KEY_MCP_IDLE_STOP_MIN = "mcp_idle_stop_min"
+    private const val KEY_MCP_ENABLE_IPV6 = "mcp_enable_ipv6"
+    private const val KEY_MCP_ALLOW_GLOBAL_IPV6 = "mcp_allow_global_ipv6"
+    private const val KEY_MCP_REQUIRE_DEVICE_APPROVAL = "mcp_require_device_approval"
+    private const val KEY_MCP_TRUSTED_DEVICES = "mcp_trusted_devices"
 
     const val DEFAULT_MCP_PORT = 8765
     val IDLE_OPTIONS_MINUTES = listOf(15, 30, 60, 0)
 
     private val secureRandom = SecureRandom()
+    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
     private val _providerType = MutableStateFlow(AiProviderType.OPENAI)
     val providerType: StateFlow<AiProviderType> = _providerType.asStateFlow()
@@ -79,11 +124,20 @@ object AiMcpPrefs {
     private val _confirmAllWrites = MutableStateFlow(false)
     val confirmAllWrites: StateFlow<Boolean> = _confirmAllWrites.asStateFlow()
 
+    private val _aiAutoCompact = MutableStateFlow(true)
+    val aiAutoCompact: StateFlow<Boolean> = _aiAutoCompact.asStateFlow()
+
+    private val _aiMemories = MutableStateFlow<List<AiMemoryItem>>(emptyList())
+    val aiMemories: StateFlow<List<AiMemoryItem>> = _aiMemories.asStateFlow()
+
     private val _mcpPort = MutableStateFlow(DEFAULT_MCP_PORT)
     val mcpPort: StateFlow<Int> = _mcpPort.asStateFlow()
 
     private val _mcpToken = MutableStateFlow("")
     val mcpToken: StateFlow<String> = _mcpToken.asStateFlow()
+
+    private val _mcpWriteMode = MutableStateFlow(McpWriteMode.READ_ONLY)
+    val mcpWriteMode: StateFlow<McpWriteMode> = _mcpWriteMode.asStateFlow()
 
     private val _mcpAllowWrite = MutableStateFlow(false)
     val mcpAllowWrite: StateFlow<Boolean> = _mcpAllowWrite.asStateFlow()
@@ -94,12 +148,31 @@ object AiMcpPrefs {
     private val _mcpIdleStopMinutes = MutableStateFlow(30)
     val mcpIdleStopMinutes: StateFlow<Int> = _mcpIdleStopMinutes.asStateFlow()
 
+    private val _mcpEnableIpv6 = MutableStateFlow(true)
+    val mcpEnableIpv6: StateFlow<Boolean> = _mcpEnableIpv6.asStateFlow()
+
+    private val _mcpAllowGlobalIpv6 = MutableStateFlow(false)
+    val mcpAllowGlobalIpv6: StateFlow<Boolean> = _mcpAllowGlobalIpv6.asStateFlow()
+
+    private val _mcpRequireDeviceApproval = MutableStateFlow(true)
+    val mcpRequireDeviceApproval: StateFlow<Boolean> = _mcpRequireDeviceApproval.asStateFlow()
+
+    private val _trustedDevices = MutableStateFlow<List<TrustedMcpDevice>>(emptyList())
+    val trustedDevices: StateFlow<List<TrustedMcpDevice>> = _trustedDevices.asStateFlow()
+
     fun init(context: Context) {
         val prefs = prefs(context)
         val provider = AiProviderType.fromName(prefs.getString(KEY_PROVIDER, null))
         _providerType.value = provider
         loadProviderFields(prefs, provider)
         _confirmAllWrites.value = prefs.getBoolean(KEY_CONFIRM_ALL_WRITES, false)
+        _aiAutoCompact.value = prefs.getBoolean(KEY_AI_AUTO_COMPACT, true)
+        val rawMemories = prefs.getString(KEY_AI_MEMORIES, null)
+        _aiMemories.value = if (rawMemories.isNullOrBlank()) {
+            emptyList()
+        } else {
+            runCatching { json.decodeFromString<List<AiMemoryItem>>(rawMemories) }.getOrDefault(emptyList())
+        }
 
         _mcpPort.value = prefs.getInt(KEY_MCP_PORT, DEFAULT_MCP_PORT).coerceIn(1024, 65535)
         var token = prefs.getString(KEY_MCP_TOKEN, null).orEmpty()
@@ -108,11 +181,36 @@ object AiMcpPrefs {
             prefs.edit().putString(KEY_MCP_TOKEN, token).apply()
         }
         _mcpToken.value = token
-        // Security default: Read-Only until user explicitly toggles write/delete access
-        _mcpAllowWrite.value = prefs.getBoolean(KEY_MCP_ALLOW_WRITE, false)
-        _mcpAllowDelete.value = prefs.getBoolean(KEY_MCP_ALLOW_DELETE, false)
+
+        // Security default: Read-Only until user explicitly changes mode
+        val rawMode = prefs.getString(KEY_MCP_WRITE_MODE, null)
+        val legacyAllowWrite = prefs.getBoolean(KEY_MCP_ALLOW_WRITE, false)
+        val mode = if (rawMode != null) {
+            McpWriteMode.fromName(rawMode)
+        } else if (legacyAllowWrite) {
+            McpWriteMode.ASK_ON_DEVICE
+        } else {
+            McpWriteMode.READ_ONLY
+        }
+        _mcpWriteMode.value = mode
+        _mcpAllowWrite.value = mode != McpWriteMode.READ_ONLY
+        _mcpAllowDelete.value = if (mode != McpWriteMode.READ_ONLY) {
+            prefs.getBoolean(KEY_MCP_ALLOW_DELETE, false)
+        } else false
+
         val idle = prefs.getInt(KEY_MCP_IDLE_STOP_MIN, 30)
         _mcpIdleStopMinutes.value = if (idle in IDLE_OPTIONS_MINUTES) idle else 30
+
+        _mcpEnableIpv6.value = prefs.getBoolean(KEY_MCP_ENABLE_IPV6, true)
+        _mcpAllowGlobalIpv6.value = prefs.getBoolean(KEY_MCP_ALLOW_GLOBAL_IPV6, false)
+        _mcpRequireDeviceApproval.value = prefs.getBoolean(KEY_MCP_REQUIRE_DEVICE_APPROVAL, true)
+
+        val rawDevices = prefs.getString(KEY_MCP_TRUSTED_DEVICES, null)
+        _trustedDevices.value = if (rawDevices.isNullOrBlank()) {
+            emptyList()
+        } else {
+            runCatching { json.decodeFromString<List<TrustedMcpDevice>>(rawDevices) }.getOrDefault(emptyList())
+        }
     }
 
     fun setProviderType(context: Context, provider: AiProviderType) {
@@ -159,6 +257,49 @@ object AiMcpPrefs {
         prefs(context).edit().putBoolean(KEY_CONFIRM_ALL_WRITES, confirm).apply()
     }
 
+    fun setAiAutoCompact(context: Context, enabled: Boolean) {
+        _aiAutoCompact.value = enabled
+        prefs(context).edit().putBoolean(KEY_AI_AUTO_COMPACT, enabled).apply()
+    }
+
+    @Synchronized
+    fun addMemory(context: Context, rawContent: String): AiMemoryItem? {
+        val cleaned = rawContent
+            .replace(Regex("[\\r\\n\\t]+"), " ")
+            .trim()
+            .take(MAX_MEMORY_LENGTH)
+        if (cleaned.isEmpty()) return null
+        val existing = _aiMemories.value.firstOrNull { it.content.equals(cleaned, ignoreCase = true) }
+        if (existing != null) return existing
+        val item = AiMemoryItem(
+            id = "mem_${System.currentTimeMillis().toString(36)}_${(Math.random() * 9999).toInt()}",
+            content = cleaned,
+            createdAtMs = System.currentTimeMillis()
+        )
+        val updated = (listOf(item) + _aiMemories.value).take(MAX_MEMORY_ITEMS)
+        persistMemories(context, updated)
+        return item
+    }
+
+    @Synchronized
+    fun deleteMemory(context: Context, id: String): Boolean {
+        val before = _aiMemories.value
+        val updated = before.filterNot { it.id == id }
+        if (updated.size == before.size) return false
+        persistMemories(context, updated)
+        return true
+    }
+
+    @Synchronized
+    fun clearAllMemories(context: Context) {
+        persistMemories(context, emptyList())
+    }
+
+    private fun persistMemories(context: Context, list: List<AiMemoryItem>) {
+        _aiMemories.value = list
+        prefs(context).edit().putString(KEY_AI_MEMORIES, json.encodeToString(list)).apply()
+    }
+
     fun setMcpPort(context: Context, port: Int): Int {
         val clamped = port.coerceIn(1024, 65535)
         _mcpPort.value = clamped
@@ -173,14 +314,22 @@ object AiMcpPrefs {
         return token
     }
 
-    fun setMcpAllowWrite(context: Context, allow: Boolean) {
-        _mcpAllowWrite.value = allow
-        val editor = prefs(context).edit().putBoolean(KEY_MCP_ALLOW_WRITE, allow)
-        if (!allow) {
+    fun setMcpWriteMode(context: Context, mode: McpWriteMode) {
+        _mcpWriteMode.value = mode
+        val allowWrite = mode != McpWriteMode.READ_ONLY
+        _mcpAllowWrite.value = allowWrite
+        val editor = prefs(context).edit()
+            .putString(KEY_MCP_WRITE_MODE, mode.name)
+            .putBoolean(KEY_MCP_ALLOW_WRITE, allowWrite)
+        if (!allowWrite) {
             _mcpAllowDelete.value = false
             editor.putBoolean(KEY_MCP_ALLOW_DELETE, false)
         }
         editor.apply()
+    }
+
+    fun setMcpAllowWrite(context: Context, allow: Boolean) {
+        setMcpWriteMode(context, if (allow) McpWriteMode.ASK_ON_DEVICE else McpWriteMode.READ_ONLY)
     }
 
     fun setMcpAllowDelete(context: Context, allow: Boolean) {
@@ -193,6 +342,95 @@ object AiMcpPrefs {
         val valid = if (minutes in IDLE_OPTIONS_MINUTES) minutes else 30
         _mcpIdleStopMinutes.value = valid
         prefs(context).edit().putInt(KEY_MCP_IDLE_STOP_MIN, valid).apply()
+    }
+
+    fun setMcpEnableIpv6(context: Context, enable: Boolean) {
+        _mcpEnableIpv6.value = enable
+        val editor = prefs(context).edit().putBoolean(KEY_MCP_ENABLE_IPV6, enable)
+        if (!enable) {
+            _mcpAllowGlobalIpv6.value = false
+            editor.putBoolean(KEY_MCP_ALLOW_GLOBAL_IPV6, false)
+        }
+        editor.apply()
+    }
+
+    fun setMcpAllowGlobalIpv6(context: Context, allow: Boolean) {
+        val effective = allow && _mcpEnableIpv6.value
+        _mcpAllowGlobalIpv6.value = effective
+        prefs(context).edit().putBoolean(KEY_MCP_ALLOW_GLOBAL_IPV6, effective).apply()
+    }
+
+    fun setMcpRequireDeviceApproval(context: Context, require: Boolean) {
+        _mcpRequireDeviceApproval.value = require
+        prefs(context).edit().putBoolean(KEY_MCP_REQUIRE_DEVICE_APPROVAL, require).apply()
+    }
+
+    @Synchronized
+    fun trustOrUpdateDevice(context: Context, device: TrustedMcpDevice) {
+        val current = _trustedDevices.value.toMutableList()
+        val idx = current.indexOfFirst { it.fingerprint == device.fingerprint }
+        if (idx >= 0) {
+            val prev = current[idx]
+            current[idx] = prev.copy(
+                displayName = device.displayName.ifBlank { prev.displayName },
+                lastIp = device.lastIp,
+                macAddress = device.macAddress ?: prev.macAddress,
+                macSource = if (device.macAddress != null) device.macSource else prev.macSource,
+                userAgent = device.userAgent.ifBlank { prev.userAgent },
+                lastSeenMs = device.lastSeenMs,
+                requestCount = prev.requestCount + 1,
+                blocked = device.blocked
+            )
+        } else {
+            current.add(0, device)
+        }
+        val trimmed = current.sortedByDescending { it.lastSeenMs }.take(50)
+        persistTrustedDevices(context, trimmed)
+    }
+
+    @Synchronized
+    fun recordDeviceSeen(context: Context, fingerprint: String, ip: String, nowMs: Long = System.currentTimeMillis()) {
+        val current = _trustedDevices.value.toMutableList()
+        val idx = current.indexOfFirst { it.fingerprint == fingerprint }
+        if (idx >= 0) {
+            val prev = current[idx]
+            current[idx] = prev.copy(
+                lastIp = ip,
+                lastSeenMs = nowMs,
+                requestCount = prev.requestCount + 1
+            )
+            persistTrustedDevices(context, current.sortedByDescending { it.lastSeenMs })
+        }
+    }
+
+    @Synchronized
+    fun setDeviceBlocked(context: Context, fingerprint: String, blocked: Boolean) {
+        val updated = _trustedDevices.value.map {
+            if (it.fingerprint == fingerprint) it.copy(blocked = blocked) else it
+        }
+        persistTrustedDevices(context, updated)
+    }
+
+    @Synchronized
+    fun removeDevice(context: Context, fingerprint: String) {
+        val updated = _trustedDevices.value.filterNot { it.fingerprint == fingerprint }
+        persistTrustedDevices(context, updated)
+    }
+
+    @Synchronized
+    fun clearTrustedDevices(context: Context) {
+        persistTrustedDevices(context, emptyList())
+    }
+
+    fun isDeviceTrusted(fingerprint: String): Boolean =
+        _trustedDevices.value.any { it.fingerprint == fingerprint && !it.blocked }
+
+    fun isDeviceBlocked(fingerprint: String): Boolean =
+        _trustedDevices.value.any { it.fingerprint == fingerprint && it.blocked }
+
+    private fun persistTrustedDevices(context: Context, list: List<TrustedMcpDevice>) {
+        _trustedDevices.value = list
+        prefs(context).edit().putString(KEY_MCP_TRUSTED_DEVICES, json.encodeToString(list)).apply()
     }
 
     fun generateSecureToken(): String {
