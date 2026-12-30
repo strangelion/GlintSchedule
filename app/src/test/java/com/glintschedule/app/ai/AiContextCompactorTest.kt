@@ -59,4 +59,36 @@ class AiContextCompactorTest {
         val tok = AiContextCompactor.estimateTokens("sys", summary, listOf(AiWireMessage(AiRole.USER, "你好世界", imageBase64Jpeg = "abc")))
         assertTrue(tok > 800)
     }
+
+    @Test
+    fun `assembles KV-cache-friendly context with invariant system prompt and focus compaction`() {
+        val staticSys = "STATIC_SYSTEM_RULES"
+        val assembled1 = AiContextCompactor.assembleContextFor(
+            staticSystemPrompt = staticSys,
+            dynamicRuntimeContext = "日期：2026-12-30\n<scratchpad>待改高数</scratchpad>",
+            rawMessages = listOf(
+                AiWireMessage(AiRole.USER, text = "你好"),
+                AiWireMessage(AiRole.ASSISTANT, text = "您好"),
+                AiWireMessage(AiRole.USER, text = "帮我查课表")
+            )
+        )
+        val assembled2 = AiContextCompactor.assembleContextFor(
+            staticSystemPrompt = staticSys,
+            dynamicRuntimeContext = "日期：2026-12-31\n<conversation_summary>已查</conversation_summary>",
+            rawMessages = listOf(
+                AiWireMessage(AiRole.USER, text = "你好"),
+                AiWireMessage(AiRole.ASSISTANT, text = "您好"),
+                AiWireMessage(AiRole.USER, text = "继续")
+            )
+        )
+        // Static system prompt stays byte-for-byte identical across turns for prefix KV cache
+        assertEquals(assembled1.staticSystemPrompt, assembled2.staticSystemPrompt)
+        assertFalse(assembled1.messages[0].text.contains("<runtime_context>"))
+        assertTrue(assembled1.messages.last().text.contains("<scratchpad>待改高数</scratchpad>"))
+        assertTrue(assembled1.messages.last().text.endsWith("帮我查课表"))
+
+        val prompt = AiContextCompactor.buildCompactionPrompt("旧摘要", "用户：加考试", "考试时间与教室")
+        assertTrue(prompt.contains("旧摘要"))
+        assertTrue(prompt.contains("考试时间与教室"))
+    }
 }

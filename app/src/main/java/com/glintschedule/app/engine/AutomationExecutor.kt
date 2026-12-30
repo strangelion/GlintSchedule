@@ -252,6 +252,98 @@ class AutomationExecutor(
 
     fun launchTargetApp(packageName: String): Boolean = launchOrUnfreezeApp(packageName)
 
+    fun setAudioModeDirect(mode: String): Result<String> {
+        val canPolicy = notificationManager.isNotificationPolicyAccessGranted
+        return runCatching {
+            when (mode.uppercase()) {
+                "NORMAL" -> {
+                    if (canPolicy) {
+                        notificationManager.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_ALL)
+                    }
+                    audioManager.ringerMode = AudioManager.RINGER_MODE_NORMAL
+                    "已恢复正常响铃模式"
+                }
+                "VIBRATE" -> {
+                    audioManager.ringerMode = AudioManager.RINGER_MODE_VIBRATE
+                    "已切换为震动模式"
+                }
+                "SILENT" -> {
+                    if (canPolicy) {
+                        audioManager.ringerMode = AudioManager.RINGER_MODE_SILENT
+                        "已切换为静音模式"
+                    } else {
+                        audioManager.ringerMode = AudioManager.RINGER_MODE_VIBRATE
+                        "未授勿扰权限，已降级为震动模式"
+                    }
+                }
+                "DND_PRIORITY" -> {
+                    if (!canPolicy) error("缺少勿扰访问权限，请先在权限体检中开启")
+                    notificationManager.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_PRIORITY)
+                    "已开启勿扰（仅重要通知）"
+                }
+                "DND_TOTAL_SILENCE" -> {
+                    if (!canPolicy) error("缺少勿扰访问权限，请先在权限体检中开启")
+                    notificationManager.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_NONE)
+                    "已开启勿扰（完全静音）"
+                }
+                else -> error("不支持的声音模式：$mode")
+            }
+        }
+    }
+
+    fun setBrightnessDirect(percent: Int): Result<String> {
+        if (!Settings.System.canWrite(context)) {
+            return Result.failure(SecurityException("缺少「修改系统设置」权限，请先在权限体检中开启"))
+        }
+        return runCatching {
+            val pct = percent.coerceIn(5, 100)
+            val rawValue = ((pct / 100f) * 255f).toInt().coerceIn(10, 255)
+            Settings.System.putInt(
+                context.contentResolver,
+                Settings.System.SCREEN_BRIGHTNESS_MODE,
+                Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL
+            )
+            Settings.System.putInt(
+                context.contentResolver,
+                Settings.System.SCREEN_BRIGHTNESS,
+                rawValue
+            )
+            "已将屏幕亮度设为 $pct%"
+        }
+    }
+
+    fun dispatchHailDirect(action: String, packageName: String?, tagName: String?): Result<String> {
+        if (!isPackageInstalled(CampusAppPresets.PKG_HAIL)) {
+            return Result.failure(IllegalStateException("未安装雹（Hail）"))
+        }
+        val ok = when (action.uppercase()) {
+            "FREEZE" -> {
+                if (packageName.isNullOrBlank()) return Result.failure(IllegalArgumentException("缺少 packageName"))
+                dispatchHailIntent("com.aistra.hail.action.FREEZE", "package" to packageName, "hail://freeze?package=$packageName")
+            }
+            "UNFREEZE" -> {
+                if (packageName.isNullOrBlank()) return Result.failure(IllegalArgumentException("缺少 packageName"))
+                dispatchHailIntent("com.aistra.hail.action.UNFREEZE", "package" to packageName, "hail://unfreeze?package=$packageName")
+            }
+            "LAUNCH" -> {
+                if (packageName.isNullOrBlank()) return Result.failure(IllegalArgumentException("缺少 packageName"))
+                dispatchHailIntent("com.aistra.hail.action.LAUNCH", "package" to packageName, "hail://launch?package=$packageName")
+            }
+            "FREEZE_TAG" -> {
+                val tag = tagName?.takeIf { it.isNotBlank() } ?: "上课"
+                dispatchHailIntent("com.aistra.hail.action.FREEZE_TAG", "tag" to tag, "hail://freeze_tag?tag=$tag")
+            }
+            "UNFREEZE_TAG" -> {
+                val tag = tagName?.takeIf { it.isNotBlank() } ?: "上课"
+                dispatchHailIntent("com.aistra.hail.action.UNFREEZE_TAG", "tag" to tag, "hail://unfreeze_tag?tag=$tag")
+            }
+            "FREEZE_AUTO" -> dispatchHailIntent("com.aistra.hail.action.FREEZE_AUTO", null, "hail://freeze_auto")
+            else -> return Result.failure(IllegalArgumentException("不支持的雹操作：$action"))
+        }
+        return if (ok) Result.success("已触发雹操作：$action")
+        else Result.failure(IllegalStateException("调用雹失败，请确认已在雹中开启外部调用"))
+    }
+
     fun launchOrUnfreezeApp(packageName: String): Boolean {
         val launchIntent = context.packageManager.getLaunchIntentForPackage(packageName)
         if (launchIntent != null) {

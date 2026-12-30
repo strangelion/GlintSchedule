@@ -152,4 +152,57 @@ object AiContextCompactor {
         messageCount > DEFAULT_AUTO_COMPACT_MESSAGES ||
             estimatedTokens > DEFAULT_AUTO_COMPACT_TOKENS
     )
+
+    data class AssembledContext(
+        val staticSystemPrompt: String,
+        val messages: List<AiWireMessage>
+    )
+
+    /**
+     * DeepSeek Harness / Pi inspired KV-cache-friendly context assembly:
+     * Keeps `staticSystemPrompt` 100% invariant across turns (maximizing prefix KV-cache hit rate),
+     * and injects volatile runtime state (today, pinned memory, memory index, scratchpad, summary,
+     * plan mode) right into the tail USER turn instead of mutating Token 0.
+     */
+    fun assembleContextFor(
+        staticSystemPrompt: String,
+        dynamicRuntimeContext: String,
+        rawMessages: List<AiWireMessage>
+    ): AssembledContext {
+        val ctx = dynamicRuntimeContext.trim()
+        if (ctx.isEmpty()) {
+            return AssembledContext(staticSystemPrompt = staticSystemPrompt, messages = rawMessages)
+        }
+        val block = "<runtime_context>\n$ctx\n</runtime_context>"
+        val copy = rawMessages.toMutableList()
+        val lastUserIdx = copy.indexOfLast { it.role == AiRole.USER }
+        if (lastUserIdx >= 0) {
+            val target = copy[lastUserIdx]
+            val merged = if (target.text.isBlank()) block else "$block\n\n${target.text}"
+            copy[lastUserIdx] = target.copy(text = merged)
+        } else {
+            copy.add(0, AiWireMessage(role = AiRole.USER, text = block))
+        }
+        return AssembledContext(staticSystemPrompt = staticSystemPrompt, messages = copy)
+    }
+
+    /** Builds a focus-guided compaction prompt (supports `/compact <focus>`). */
+    fun buildCompactionPrompt(
+        existingSummary: String,
+        transcript: String,
+        focusInstruction: String? = null
+    ): String = buildString {
+        if (existingSummary.isNotBlank()) {
+            appendLine("旧摘要：")
+            appendLine(existingSummary.trim())
+            appendLine()
+        }
+        val focus = focusInstruction?.trim().orEmpty()
+        if (focus.isNotEmpty()) {
+            appendLine("请将以下历史对话压缩为不超过 300 字的中文要点摘要，特别重点保留：$focus。同时保留已修改的课程/日期/设置结果与关键 ID，不要客套：")
+        } else {
+            appendLine("请将以下历史对话压缩为不超过 300 字的中文要点摘要，保留已修改的课程/日期/设置结果、关键 ID 与用户偏好，不要客套：")
+        }
+        append(transcript)
+    }
 }

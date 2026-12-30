@@ -67,6 +67,7 @@ import androidx.navigation.navArgument
 import com.glintschedule.app.data.prefs.MotionPreset
 import com.glintschedule.app.data.prefs.ThemePrefs
 import com.glintschedule.app.ui.ai.AiAssistantScreen
+import com.glintschedule.app.ui.ai.AiSettingsScreen
 import com.glintschedule.app.ui.automation.AutomationScreen
 import com.glintschedule.app.ui.editor.BatchEditScreen
 import com.glintschedule.app.ui.editor.CourseEditorScreen
@@ -367,7 +368,13 @@ fun GlintScheduleNavHost(
                         )
                     }
                     composable("ai_assistant") {
-                        AiAssistantScreen(onBack = { navController.popBackStack() })
+                        AiAssistantScreen(
+                            onOpenSettings = { navController.navigate("ai_settings") },
+                            onBack = { navController.popBackStack() }
+                        )
+                    }
+                    composable("ai_settings") {
+                        AiSettingsScreen(onBack = { navController.popBackStack() })
                     }
                     composable("mcp_server") {
                         McpServerScreen(onBack = { navController.popBackStack() })

@@ -25,4 +25,6 @@
     <string name="shortcut_import_long">搜索学校一键导入课表</string>
     <string name="shortcut_exceptions_short">调课与考试</string>
     <string name="shortcut_exceptions_long">管理放假时段、调休与考试</string>
+    <string name="accessibility_service_label">琉课 AI 屏幕操控辅助</string>
+    <string name="accessibility_service_description">仅在你手动开启后，于应用内 AI 助手主动调用时按需读取当前界面结构、截屏或执行点击滑动。平时零后台运行，内置支付/银行/密码页面硬黑名单保护。</string>
 </resources>

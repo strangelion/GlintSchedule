@@ -64,6 +64,7 @@ data class AiChatBubble(
 data class AiAssistantUiState(
     val sessionId: String = "",
     val sessionTitle: String = "新对话",
+    val scratchpad: String = "",
     val messages: List<AiChatBubble> = emptyList(),
     val pendingImage: EncodedImageAttachment? = null,
     val loading: Boolean = false,
@@ -92,9 +93,11 @@ class AiAssistantViewModel(application: Application) : AndroidViewModel(applicat
 
     private var currentSessionId: String = newSessionId()
     private var currentSessionTitle: String = "新对话"
+    private var currentScratchpad: String = ""
     private var wireHistory = mutableListOf<AiWireMessage>()
     private var rollingSummary: String = ""
     private var pendingCallsQueue: List<AiToolCall> = emptyList()
+    private var pendingVisionAttachments = mutableListOf<Pair<String, EncodedImageAttachment>>()
     private var remainingTurns: Int = 0
     private var activeJob: Job? = null
 
@@ -183,7 +186,7 @@ class AiAssistantViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
-    /** Handles Pi-style slash commands before falling back to normal sendMessage. */
+    /** Handles Pi-style slash commands (including `/compact <focus>` and `/rewind`). */
     fun handleUserInput(rawText: String) {
         val trimmed = rawText.trim()
         when {
@@ -191,8 +194,13 @@ class AiAssistantViewModel(application: Application) : AndroidViewModel(applicat
                 newSession()
                 return
             }
-            trimmed.equals("/compact", ignoreCase = true) -> {
-                compactNow()
+            trimmed.equals("/compact", ignoreCase = true) || trimmed.startsWith("/compact ", ignoreCase = true) -> {
+                val focus = trimmed.removePrefix("/compact").trim().ifEmpty { null }
+                compactNow(focus)
+                return
+            }
+            trimmed.equals("/rewind", ignoreCase = true) -> {
+                rewindLastUserTurn()
                 return
             }
             trimmed.equals("/plan", ignoreCase = true) -> {
@@ -209,6 +217,48 @@ class AiAssistantViewModel(application: Application) : AndroidViewModel(applicat
             }
             else -> sendMessage(rawText)
         }
+    }
+
+    fun updateScratchpadManual(content: String) {
+        currentScratchpad = content.take(1200)
+        _uiState.value = _uiState.value.copy(scratchpad = currentScratchpad)
+        persistCurrentSession()
+        refreshTokenEstimate()
+    }
+
+    /** Lossless checkpoint rewind to before the selected user bubble (Pi /tree style). */
+    fun rewindToUserBubble(bubbleId: Long) {
+        if (_uiState.value.loading || _uiState.value.compacting) return
+        val uiList = _uiState.value.messages
+        val bubbleIdx = uiList.indexOfFirst { it.id == bubbleId && it.isUser }
+        if (bubbleIdx < 0) return
+
+        val userOrderFromStart = uiList.take(bubbleIdx).count { it.isUser }
+        var seenUsers = 0
+        var wireCutIdx = wireHistory.size
+        for (i in wireHistory.indices) {
+            if (wireHistory[i].role == AiRole.USER) {
+                if (seenUsers == userOrderFromStart) {
+                    wireCutIdx = i
+                    break
+                }
+                seenUsers++
+            }
+        }
+        val restoredBubbles = uiList.take(bubbleIdx)
+        wireHistory = wireHistory.take(wireCutIdx).toMutableList()
+        _uiState.value = _uiState.value.copy(
+            messages = restoredBubbles,
+            pendingConfirm = null
+        )
+        appendSystemNote("已无损回溯到此轮对话之前，可以重新提问或换个方向继续")
+        refreshTokenEstimate()
+        persistCurrentSession()
+    }
+
+    fun rewindLastUserTurn() {
+        val lastUser = _uiState.value.messages.lastOrNull { it.isUser } ?: return
+        rewindToUserBubble(lastUser.id)
     }
 
     fun sendMessage(rawText: String) {
@@ -249,12 +299,13 @@ class AiAssistantViewModel(application: Application) : AndroidViewModel(applicat
         runAssistantTurn()
     }
 
-    fun compactNow() {
+    fun compactNow(focusInstruction: String? = null) {
         if (_uiState.value.loading || _uiState.value.compacting || wireHistory.size < 4) return
         activeJob = viewModelScope.launch {
-            val compacted = performCompaction(manual = true)
+            val compacted = performCompaction(manual = true, focusInstruction = focusInstruction)
             if (compacted) {
-                appendSystemNote("已压缩历史对话，保留近期关键上下文与摘要（约 ${_uiState.value.estimatedTokens} tok）")
+                val hint = if (!focusInstruction.isNullOrBlank()) "（重点保留：$focusInstruction）" else ""
+                appendSystemNote("已压缩历史对话$hint，保留草稿本与近期上下文（约 ${_uiState.value.estimatedTokens} tok）")
                 persistCurrentSession()
             } else {
                 appendSystemNote("当前对话较短，无需压缩")
@@ -267,6 +318,7 @@ class AiAssistantViewModel(application: Application) : AndroidViewModel(applicat
         if (_uiState.value.messages.isNotEmpty()) persistCurrentSession()
         currentSessionId = newSessionId()
         currentSessionTitle = "新对话"
+        currentScratchpad = ""
         wireHistory.clear()
         rollingSummary = ""
         _uiState.value = AiAssistantUiState(
@@ -375,11 +427,15 @@ class AiAssistantViewModel(application: Application) : AndroidViewModel(applicat
 
     private fun runAssistantTurn() {
         activeJob = viewModelScope.launch {
-            val curTokens = AiContextCompactor.estimateTokens(buildSystemPrompt(), rollingSummary, wireHistory)
+            val curTokens = AiContextCompactor.estimateTokens(
+                buildStaticSystemPrompt(),
+                buildDynamicRuntimeContext(),
+                wireHistory
+            )
             if (AiContextCompactor.shouldAutoCompact(AiMcpPrefs.aiAutoCompact.value, wireHistory.size, curTokens)) {
                 val didCompact = performCompaction(manual = false)
                 if (didCompact) {
-                    appendSystemNote("长对话已自动压缩为摘要，节省 Token 与流量")
+                    appendSystemNote("长对话已自动压缩为摘要，草稿本已保留")
                 }
             }
 
@@ -388,10 +444,30 @@ class AiAssistantViewModel(application: Application) : AndroidViewModel(applicat
             val apiKey = AiMcpPrefs.apiKey.value
             val model = AiMcpPrefs.modelId.value
             val readOnly = _uiState.value.planModeOnly
+            val allowShots = AiMcpPrefs.aiAllowReadScreenshots.value
+            val allowDev = AiMcpPrefs.aiAllowDeviceControl.value
+            val allowScr = AiMcpPrefs.aiAllowScreenControl.value
             val tools = when (provider) {
-                AiProviderType.OPENAI -> GlintToolSchemas.toOpenAiToolsJson(readOnlyOnly = readOnly)
-                AiProviderType.ANTHROPIC -> GlintToolSchemas.toAnthropicToolsJson(readOnlyOnly = readOnly)
+                AiProviderType.OPENAI -> GlintToolSchemas.toOpenAiToolsJson(
+                    readOnlyOnly = readOnly,
+                    allowScreenshots = allowShots,
+                    allowDeviceControl = allowDev,
+                    allowScreenControl = allowScr
+                )
+                AiProviderType.ANTHROPIC -> GlintToolSchemas.toAnthropicToolsJson(
+                    readOnlyOnly = readOnly,
+                    allowScreenshots = allowShots,
+                    allowDeviceControl = allowDev,
+                    allowScreenControl = allowScr
+                )
             }
+
+            // KV-cache-friendly context assembly: invariant static system prompt + tail dynamic block
+            val assembled = AiContextCompactor.assembleContextFor(
+                staticSystemPrompt = buildStaticSystemPrompt(),
+                dynamicRuntimeContext = buildDynamicRuntimeContext(),
+                rawMessages = wireHistory.toList()
+            )
 
             _uiState.value = _uiState.value.copy(
                 loading = true,
@@ -403,8 +479,8 @@ class AiAssistantViewModel(application: Application) : AndroidViewModel(applicat
                 baseUrl = baseUrl,
                 apiKey = apiKey,
                 model = model,
-                systemPrompt = buildSystemPrompt(),
-                messages = wireHistory.toList(),
+                systemPrompt = assembled.staticSystemPrompt,
+                messages = assembled.messages,
                 tools = tools
             )
 
@@ -452,7 +528,7 @@ class AiAssistantViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
-    private suspend fun performCompaction(manual: Boolean): Boolean {
+    private suspend fun performCompaction(manual: Boolean, focusInstruction: String? = null): Boolean {
         val (dropped, kept) = AiContextCompactor.splitForCompaction(
             messages = wireHistory,
             keepRecentCount = if (manual) 4 else AiContextCompactor.DEFAULT_KEEP_RECENT
@@ -467,11 +543,11 @@ class AiAssistantViewModel(application: Application) : AndroidViewModel(applicat
         val model = AiMcpPrefs.modelId.value
 
         val newSummary = if (apiKey.isNotBlank() && model.isNotBlank()) {
-            val prompt = buildString {
-                if (rollingSummary.isNotBlank()) appendLine("旧摘要：\n$rollingSummary\n")
-                appendLine("请将以下历史对话压缩为不超过 300 字的中文要点摘要，保留已修改的课程/日期/设置结果与用户偏好，不要客套：")
-                append(transcript)
-            }
+            val prompt = AiContextCompactor.buildCompactionPrompt(
+                existingSummary = rollingSummary,
+                transcript = transcript,
+                focusInstruction = focusInstruction
+            )
             val sumRes = AiApiClient.sendChatTurn(
                 provider = provider,
                 baseUrl = baseUrl,
@@ -509,11 +585,12 @@ class AiAssistantViewModel(application: Application) : AndroidViewModel(applicat
             pendingCallsQueue = pendingCallsQueue.drop(1)
 
             val spec = GlintToolSchemas.specByName(call.name)
-            val isMemoryRead = call.name == "manage_memory" &&
-                call.arguments["action"]?.let { it.toString().trim('"').lowercase() } in setOf("recall", "list")
+            val actionArg = call.arguments["action"]?.let { it.toString().trim('"').lowercase() }
+            val isMemoryRead = call.name == "manage_memory" && actionArg in setOf("recall", "list")
+            val isScreenRead = call.name == "screen_control" && actionArg == "inspect_ui"
 
             // Enforce Plan (read-only) mode guard
-            if (planMode && spec?.isWrite == true && !isMemoryRead) {
+            if (planMode && spec?.isWrite == true && !isMemoryRead && !isScreenRead && call.name != "update_scratchpad") {
                 val blocked = buildJsonObject {
                     put("ok", false)
                     put("summary", "当前处于规划模式 (Plan)，已拦截写入操作，请仅输出建议方案。")
@@ -523,7 +600,8 @@ class AiAssistantViewModel(application: Application) : AndroidViewModel(applicat
                 continue
             }
 
-            val needsConfirm = !isMemoryRead && spec != null && (spec.isDestructive || (confirmAllWrites && spec.isWrite))
+            val needsConfirm = !isMemoryRead && !isScreenRead && spec != null &&
+                (spec.isDestructive || (confirmAllWrites && spec.isWrite))
             if (needsConfirm) {
                 if (chips.isNotEmpty()) appendToolChipsBubble(chips.toList())
                 _uiState.value = _uiState.value.copy(
@@ -545,6 +623,29 @@ class AiAssistantViewModel(application: Application) : AndroidViewModel(applicat
         }
 
         if (chips.isNotEmpty()) appendToolChipsBubble(chips)
+        // Attach any screenshots captured during this tool batch as a trailing vision message
+        if (pendingVisionAttachments.isNotEmpty()) {
+            val toAttach = pendingVisionAttachments.toList()
+            pendingVisionAttachments.clear()
+            toAttach.forEach { (label, img) ->
+                _uiState.value = _uiState.value.copy(
+                    messages = _uiState.value.messages + AiChatBubble(
+                        id = nextId.getAndIncrement(),
+                        isUser = false,
+                        text = label,
+                        imageBytes = img.jpegBytes
+                    )
+                )
+                wireHistory.add(
+                    AiWireMessage(
+                        role = AiRole.USER,
+                        text = "这是刚才工具读取的截图：$label，请结合图像继续分析并完成我的请求。",
+                        imageBase64Jpeg = img.base64Jpeg
+                    )
+                )
+            }
+            wireHistory = AiContextCompactor.stripOldImages(wireHistory, keepLatestImages = 1).toMutableList()
+        }
         persistCurrentSession()
         runAssistantTurn()
     }
@@ -557,6 +658,13 @@ class AiAssistantViewModel(application: Application) : AndroidViewModel(applicat
             mcpAllowWrite = true,
             mcpAllowDelete = true
         )
+        res.updatedScratchpad?.let { sp ->
+            currentScratchpad = sp
+            _uiState.value = _uiState.value.copy(scratchpad = sp)
+        }
+        res.attachedImage?.let { img ->
+            pendingVisionAttachments.add(res.summary to img)
+        }
         val rawPayload = buildJsonObject {
             put("ok", res.ok)
             put("summary", res.summary)
@@ -578,6 +686,7 @@ class AiAssistantViewModel(application: Application) : AndroidViewModel(applicat
     private fun restoreSession(session: AiChatSession) {
         currentSessionId = session.id
         currentSessionTitle = session.title
+        currentScratchpad = session.scratchpad
         rollingSummary = session.rollingSummary
         val bubbles = session.bubbles.map { sb ->
             AiChatBubble(
@@ -617,6 +726,7 @@ class AiAssistantViewModel(application: Application) : AndroidViewModel(applicat
         _uiState.value = _uiState.value.copy(
             sessionId = currentSessionId,
             sessionTitle = currentSessionTitle,
+            scratchpad = currentScratchpad,
             messages = bubbles,
             hasSummary = rollingSummary.isNotBlank(),
             pendingConfirm = null,
@@ -665,6 +775,7 @@ class AiAssistantViewModel(application: Application) : AndroidViewModel(applicat
                 title = currentSessionTitle.ifBlank { "新对话" },
                 updatedAtMs = System.currentTimeMillis(),
                 rollingSummary = rollingSummary,
+                scratchpad = currentScratchpad,
                 bubbles = storedBubbles,
                 wireMessages = storedWire
             )
@@ -672,7 +783,11 @@ class AiAssistantViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     private fun refreshTokenEstimate() {
-        val est = AiContextCompactor.estimateTokens(buildSystemPrompt(), rollingSummary, wireHistory)
+        val est = AiContextCompactor.estimateTokens(
+            buildStaticSystemPrompt(),
+            buildDynamicRuntimeContext(),
+            wireHistory
+        )
         _uiState.value = _uiState.value.copy(estimatedTokens = est)
     }
 
@@ -711,37 +826,51 @@ class AiAssistantViewModel(application: Application) : AndroidViewModel(applicat
 
     private fun newSessionId(): String = "sess_${UUID.randomUUID().toString().replace("-", "").take(10)}"
 
-    private fun buildSystemPrompt(): String {
-        val today = LocalDate.now()
-        val memories = AiMcpPrefs.aiMemories.value
-        val onDemand = AiMcpPrefs.aiMemoryOnDemand.value
+    /**
+     * 100% invariant static system prompt prefix to maximize DeepSeek / OpenAI / Anthropic
+     * prompt prefix KV-cache hit rates.
+     */
+    private fun buildStaticSystemPrompt(): String {
         val customRules = AiMcpPrefs.aiCustomInstructions.value.trim()
         return buildString {
-            appendLine("你是「琉课 GlintSchedule」的内置 AI 课表与自动化管家。")
-            appendLine("今天日期是 $today（星期${today.dayOfWeek.value}）。")
-            appendLine("你可以直接调用工具查询和修改用户的课程表、未排时间课程、放假日期段、调休补课、停课/调课/加课/精准时间考试、待办/作业、学期配置、作息时间、全局及单课程自动化（提醒/静音/亮度/雹冻结解冻/广播）、全部应用外观设置（含直接编写/导入 `:root { --var: val; }` 类 CSS 样式表 `themeCss`、修改 `paletteHexes` 并一键同步到所有课程），以及自主管理本机记忆（save_memory / manage_memory）。")
-            appendLine("工作准则：")
-            appendLine("1. 回答准确简洁，优先用中文交流，支持 Markdown 表格、列表与代码块；修改前如需要 ID 或课程信息请先调用查询工具，一条指令包含多个修改时可以一次并行调用多个工具。")
-            appendLine("2. 用户上传课表或通知截图时，仔细识别课程名、教师、地点、星期、节次、周次（单双周）、考试日期与精准时间，再调用对应写入工具。")
-            appendLine("3. 记忆自主管理：当用户表达值得长期保留的偏好时可调用 `save_memory`（加简短 tags，仅极核心项设 `pinned=true`）；发现记忆重复、过时或条目较多时，主动调用 `manage_memory(action='compact' / 'update' / 'delete')` 合并精简。")
-            appendLine("4. 绝对不要编造或询问用户保存密钥到课表或记忆里。")
-            appendLine("5. 执行完工具后用简洁中文总结已完成的变化。")
-            if (_uiState.value.planModeOnly) {
-                appendLine()
-                appendLine("【当前为规划模式 Plan Mode】：只能查询与分析，禁止执行任何写入或删除，请用清晰的步骤列出建议方案，等待用户切回执行模式后再修改。")
-            }
+            appendLine("你是「琉课 GlintSchedule」的内置 AI 课表、自动化与手机辅助管家。")
+            appendLine("核心原则：")
+            appendLine("1. 回答准确简洁，优先用中文交流，支持 Markdown 表格、列表与代码块。")
+            appendLine("2. 修改课表/设置前如需 ID 请先查询；一条指令含多项修改时可并行调用多个工具。")
+            appendLine("3. 可调用 `update_scratchpad` 在跨压缩工作草稿本记录复杂多步任务进度与待办 ID。")
+            appendLine("4. 记忆自主维护：值得长期保留的偏好调用 `save_memory`（加简短 tags，仅极核心项 `pinned=true`）；重复/过时记忆主动 `manage_memory(action='compact'/'update'/'delete')` 整理。")
+            appendLine("5. 支持直接读写 `:root { --var: val; }` 类 CSS 样式表 `themeCss` 并一键同步课程配色。")
+            appendLine("6. 涉及敏感支付/银行/密码/验证码界面严禁绕过安全守卫，也绝不要要求用户将密钥写入记忆或草稿本。")
+            appendLine("7. 完成工具操作后，用简洁中文总结已完成的变化。")
             if (customRules.isNotEmpty()) {
                 appendLine()
                 appendLine("<custom_instructions>")
                 appendLine(customRules)
                 appendLine("</custom_instructions>")
             }
+        }.trim()
+    }
+
+    /** Volatile per-turn context appended cleanly at the tail USER turn. */
+    private fun buildDynamicRuntimeContext(): String {
+        val today = LocalDate.now()
+        val memories = AiMcpPrefs.aiMemories.value
+        val onDemand = AiMcpPrefs.aiMemoryOnDemand.value
+        return buildString {
+            appendLine("当前日期：$today（星期${today.dayOfWeek.value}）")
+            if (_uiState.value.planModeOnly) {
+                appendLine("模式：【规划模式 Plan Mode】仅查询与制定方案，禁止写入或操控手机。")
+            }
+            if (currentScratchpad.isNotBlank()) {
+                appendLine("<scratchpad>")
+                appendLine(currentScratchpad)
+                appendLine("</scratchpad>")
+            }
             if (memories.isNotEmpty()) {
                 if (onDemand) {
                     val pinned = memories.filter { it.pinned }.take(AiMcpPrefs.MAX_PINNED_MEMORIES)
                     val nonPinned = memories.filterNot { it in pinned }
                     if (pinned.isNotEmpty()) {
-                        appendLine()
                         appendLine("<pinned_memory>")
                         pinned.forEach { m -> appendLine("- [${m.id}] ${m.content}") }
                         appendLine("</pinned_memory>")
@@ -749,13 +878,9 @@ class AiAssistantViewModel(application: Application) : AndroidViewModel(applicat
                     if (nonPinned.isNotEmpty()) {
                         val allTags = nonPinned.flatMap { it.tags }.distinct().take(12)
                         val tagHint = if (allTags.isNotEmpty()) "，标签：${allTags.joinToString(" ") { "#$it" }}" else ""
-                        appendLine()
-                        appendLine("<memory_index>")
-                        appendLine("本机另有 ${nonPinned.size} 条非置顶记忆$tagHint。如当前问题涉及用户偏好或历史背景，请按需调用 `manage_memory(action='recall', query/tag)` 读取；无需时不必读取。")
-                        appendLine("</memory_index>")
+                        appendLine("<memory_index>本机另有 ${nonPinned.size} 条非置顶记忆$tagHint，需要时调用 `manage_memory(action='recall', query/tag)` 按需读取。</memory_index>")
                     }
                 } else {
-                    appendLine()
                     appendLine("<user_memory>")
                     memories.forEach { m ->
                         val tagText = if (m.tags.isNotEmpty()) " [${m.tags.joinToString(",")}]" else ""
@@ -765,7 +890,6 @@ class AiAssistantViewModel(application: Application) : AndroidViewModel(applicat
                 }
             }
             if (rollingSummary.isNotBlank()) {
-                appendLine()
                 appendLine("<conversation_summary>")
                 appendLine(rollingSummary)
                 appendLine("</conversation_summary>")

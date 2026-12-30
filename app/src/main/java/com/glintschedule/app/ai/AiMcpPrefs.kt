@@ -104,6 +104,7 @@ data class AiChatSession(
     val title: String,
     val updatedAtMs: Long,
     val rollingSummary: String = "",
+    val scratchpad: String = "",
     val bubbles: List<StoredAiBubble> = emptyList(),
     val wireMessages: List<StoredWireMessage> = emptyList()
 )
@@ -128,8 +129,13 @@ object AiMcpPrefs {
     private const val KEY_AI_AUTO_COMPACT = "ai_auto_compact"
     private const val KEY_AI_MEMORY_ON_DEMAND = "ai_memory_on_demand"
     private const val KEY_AI_CUSTOM_INSTRUCTIONS = "ai_custom_instructions"
+    private const val KEY_AI_ALLOW_READ_SCREENSHOTS = "ai_allow_read_screenshots"
+    private const val KEY_AI_ALLOW_DEVICE_CONTROL = "ai_allow_device_control"
+    private const val KEY_AI_ALLOW_SCREEN_CONTROL = "ai_allow_screen_control"
     private const val KEY_AI_MEMORIES = "ai_memories"
-    private const val SESSIONS_FILE_NAME = "ai_chat_sessions.json"
+    private const val AI_AGENT_DIR_NAME = "ai_agent"
+    private const val SESSIONS_FILE_NAME = "sessions.json"
+    private const val LEGACY_SESSIONS_FILE_NAME = "ai_chat_sessions.json"
     const val MAX_MEMORY_ITEMS = 30
     const val MAX_MEMORY_LENGTH = 120
     const val MAX_PINNED_MEMORIES = 3
@@ -181,6 +187,15 @@ object AiMcpPrefs {
     private val _aiCustomInstructions = MutableStateFlow("")
     val aiCustomInstructions: StateFlow<String> = _aiCustomInstructions.asStateFlow()
 
+    private val _aiAllowReadScreenshots = MutableStateFlow(false)
+    val aiAllowReadScreenshots: StateFlow<Boolean> = _aiAllowReadScreenshots.asStateFlow()
+
+    private val _aiAllowDeviceControl = MutableStateFlow(false)
+    val aiAllowDeviceControl: StateFlow<Boolean> = _aiAllowDeviceControl.asStateFlow()
+
+    private val _aiAllowScreenControl = MutableStateFlow(false)
+    val aiAllowScreenControl: StateFlow<Boolean> = _aiAllowScreenControl.asStateFlow()
+
     private val _aiSessions = MutableStateFlow<List<AiChatSession>>(emptyList())
     val aiSessions: StateFlow<List<AiChatSession>> = _aiSessions.asStateFlow()
 
@@ -226,6 +241,9 @@ object AiMcpPrefs {
         _aiAutoCompact.value = prefs.getBoolean(KEY_AI_AUTO_COMPACT, true)
         _aiMemoryOnDemand.value = prefs.getBoolean(KEY_AI_MEMORY_ON_DEMAND, true)
         _aiCustomInstructions.value = prefs.getString(KEY_AI_CUSTOM_INSTRUCTIONS, "").orEmpty()
+        _aiAllowReadScreenshots.value = prefs.getBoolean(KEY_AI_ALLOW_READ_SCREENSHOTS, false)
+        _aiAllowDeviceControl.value = prefs.getBoolean(KEY_AI_ALLOW_DEVICE_CONTROL, false)
+        _aiAllowScreenControl.value = prefs.getBoolean(KEY_AI_ALLOW_SCREEN_CONTROL, false)
         _aiSessions.value = loadSessionsFromDisk(context)
         val rawMemories = prefs.getString(KEY_AI_MEMORIES, null)
         _aiMemories.value = if (rawMemories.isNullOrBlank()) {
@@ -333,6 +351,21 @@ object AiMcpPrefs {
         prefs(context).edit().putString(KEY_AI_CUSTOM_INSTRUCTIONS, cleaned).apply()
     }
 
+    fun setAiAllowReadScreenshots(context: Context, allow: Boolean) {
+        _aiAllowReadScreenshots.value = allow
+        prefs(context).edit().putBoolean(KEY_AI_ALLOW_READ_SCREENSHOTS, allow).apply()
+    }
+
+    fun setAiAllowDeviceControl(context: Context, allow: Boolean) {
+        _aiAllowDeviceControl.value = allow
+        prefs(context).edit().putBoolean(KEY_AI_ALLOW_DEVICE_CONTROL, allow).apply()
+    }
+
+    fun setAiAllowScreenControl(context: Context, allow: Boolean) {
+        _aiAllowScreenControl.value = allow
+        prefs(context).edit().putBoolean(KEY_AI_ALLOW_SCREEN_CONTROL, allow).apply()
+    }
+
     @Synchronized
     fun saveSession(context: Context, session: AiChatSession) {
         val current = _aiSessions.value.filterNot { it.id == session.id }
@@ -353,8 +386,21 @@ object AiMcpPrefs {
         persistSessions(context, emptyList())
     }
 
+    private fun agentSessionsFile(context: Context): java.io.File {
+        val dir = java.io.File(context.filesDir, AI_AGENT_DIR_NAME)
+        if (!dir.exists()) dir.mkdirs()
+        return java.io.File(dir, SESSIONS_FILE_NAME)
+    }
+
     private fun loadSessionsFromDisk(context: Context): List<AiChatSession> {
-        val file = java.io.File(context.filesDir, SESSIONS_FILE_NAME)
+        val file = agentSessionsFile(context)
+        val legacy = java.io.File(context.filesDir, LEGACY_SESSIONS_FILE_NAME)
+        if (!file.exists() && legacy.exists()) {
+            runCatching {
+                legacy.copyTo(file, overwrite = true)
+                legacy.delete()
+            }
+        }
         if (!file.exists()) return emptyList()
         return runCatching {
             json.decodeFromString<List<AiChatSession>>(file.readText(Charsets.UTF_8))
@@ -366,7 +412,7 @@ object AiMcpPrefs {
     private fun persistSessions(context: Context, sessions: List<AiChatSession>) {
         _aiSessions.value = sessions
         runCatching {
-            val file = java.io.File(context.filesDir, SESSIONS_FILE_NAME)
+            val file = agentSessionsFile(context)
             file.writeText(json.encodeToString(sessions), Charsets.UTF_8)
         }
     }

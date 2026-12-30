@@ -42,7 +42,8 @@ class AppContainer(context: Context) {
 
     val toolEngine: GlintToolEngine = GlintToolEngine(
         context = context,
-        repository = repository
+        repository = repository,
+        automationExecutor = automationExecutor
     )
 
     init {

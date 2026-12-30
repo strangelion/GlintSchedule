@@ -12,18 +12,34 @@ import org.junit.Test
 class GlintToolEngineSchemaTest {
 
     @Test
-    fun `exposes 20 unique valid tools across openai anthropic and mcp schemas`() {
+    fun `exposes 25 unique tools internally while keeping MCP strictly at 20`() {
         val specs = GlintToolSchemas.allSpecs
-        assertEquals(20, specs.size)
+        assertEquals(25, specs.size)
         assertEquals(specs.size, specs.map { it.name }.toSet().size)
 
-        val openAiTools = GlintToolSchemas.toOpenAiToolsJson()
-        val anthropicTools = GlintToolSchemas.toAnthropicToolsJson()
+        val openAiAll = GlintToolSchemas.toOpenAiToolsJson(
+            allowScreenshots = true,
+            allowDeviceControl = true,
+            allowScreenControl = true
+        )
+        val anthropicAll = GlintToolSchemas.toAnthropicToolsJson(
+            allowScreenshots = true,
+            allowDeviceControl = true,
+            allowScreenControl = true
+        )
+        val openAiDefaultOff = GlintToolSchemas.toOpenAiToolsJson()
         val mcpReadOnly = GlintToolSchemas.toMcpToolsJson(allowWrite = false, allowDelete = false)
 
-        assertEquals(20, openAiTools.size)
-        assertEquals(20, anthropicTools.size)
+        assertEquals(25, openAiAll.size)
+        assertEquals(25, anthropicAll.size)
+        // Default off: excludes screenshot + device control + screen control (25 - 4 = 21)
+        assertEquals(21, openAiDefaultOff.size)
+        // Hard security isolation: LAN MCP NEVER sees scratchpad/screenshots/device/screen tools
         assertEquals(20, mcpReadOnly.size)
+        val mcpNames = mcpReadOnly.map { it.jsonObject["name"]!!.jsonPrimitive.content }.toSet()
+        GlintToolSchemas.localOnlyToolNames.forEach { forbidden ->
+            assertTrue("MCP must hide $forbidden", forbidden !in mcpNames)
+        }
 
         val upsertMcp = mcpReadOnly.first {
             it.jsonObject["name"]!!.jsonPrimitive.content == "upsert_course"
@@ -84,13 +100,16 @@ class GlintToolEngineSchemaTest {
         assertTrue(updateKeys.none { it.contains("key", true) || it.contains("token", true) || it.contains("secret", true) })
         assertTrue(getSettings.description.lowercase().contains("不含"))
 
-        // Plan / read-only tool filter excludes mutating course/settings tools while keeping read + memory recall
+        // Plan / read-only tool filter excludes mutating course/settings tools while keeping read + memory recall + scratchpad
         val roTools = GlintToolSchemas.toOpenAiToolsJson(readOnlyOnly = true)
-        assertEquals(7, roTools.size)
+        assertEquals(8, roTools.size)
         val roNames = roTools.map { it.jsonObject["function"]!!.jsonObject["name"]!!.jsonPrimitive.content }.toSet()
         assertTrue(roNames.contains("list_courses"))
         assertTrue(roNames.contains("manage_memory"))
+        assertTrue(roNames.contains("update_scratchpad"))
         assertTrue(!roNames.contains("upsert_course"))
         assertTrue(!roNames.contains("delete_courses"))
+        assertTrue(!roNames.contains("control_device"))
+        assertTrue(!roNames.contains("screen_control"))
     }
 }

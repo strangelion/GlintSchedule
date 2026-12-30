@@ -474,11 +474,11 @@ class McpLanServer(
                 writeJsonRpcResult(out, idElem, buildJsonObject {})
             }
             "tools/list" -> {
-                securityGuard.recordAudit(clientIp, "tools/list", fpInfo.fingerprint, true, "返回 ${GlintToolSchemas.allSpecs.size} 个工具")
                 val toolsArr = GlintToolSchemas.toMcpToolsJson(
                     allowWrite = allowWrite,
                     allowDelete = allowDelete
                 )
+                securityGuard.recordAudit(clientIp, "tools/list", fpInfo.fingerprint, true, "返回 ${toolsArr.size} 个工具")
                 writeJsonRpcResult(out, idElem, buildJsonObject { put("tools", toolsArr) })
             }
             "tools/call" -> {

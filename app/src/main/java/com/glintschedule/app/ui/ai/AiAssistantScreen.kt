@@ -3,7 +3,6 @@ package com.glintschedule.app.ui.ai
 import android.graphics.BitmapFactory
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -24,7 +23,6 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -57,8 +55,6 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -66,21 +62,19 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.glintschedule.app.ai.AiChatSession
 import com.glintschedule.app.ai.AiMcpPrefs
 import com.glintschedule.app.ai.AiMemoryItem
-import com.glintschedule.app.ai.AiProviderType
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
-import com.glintschedule.app.ui.automation.SwitchRow
+import com.glintschedule.app.control.GlintAccessibilityRuntime
 import com.glintschedule.app.ui.theme.GlintIcons
 import com.glintschedule.app.ui.theme.LocalPureColors
 import com.glintschedule.app.ui.theme.PureCard
 import com.glintschedule.app.ui.theme.PureHeaderBar
-import com.glintschedule.app.ui.theme.PureSegmentedControl
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlin.math.roundToInt
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AiAssistantScreen(
+    onOpenSettings: () -> Unit,
     onBack: () -> Unit,
     vm: AiAssistantViewModel = viewModel()
 ) {
@@ -89,23 +83,19 @@ fun AiAssistantScreen(
     val ui by vm.uiState.collectAsState()
 
     val provider by AiMcpPrefs.providerType.collectAsState()
-    val baseUrl by AiMcpPrefs.baseUrl.collectAsState()
     val apiKey by AiMcpPrefs.apiKey.collectAsState()
     val modelId by AiMcpPrefs.modelId.collectAsState()
-    val cachedModels by AiMcpPrefs.cachedModels.collectAsState()
-    val confirmAllWrites by AiMcpPrefs.confirmAllWrites.collectAsState()
-    val autoCompact by AiMcpPrefs.aiAutoCompact.collectAsState()
-    val memoryOnDemand by AiMcpPrefs.aiMemoryOnDemand.collectAsState()
-    val customInstructions by AiMcpPrefs.aiCustomInstructions.collectAsState()
+    val allowScreenControl by AiMcpPrefs.aiAllowScreenControl.collectAsState()
+    val a11yConnected by GlintAccessibilityRuntime.connected.collectAsState()
+    val a11yStopped by GlintAccessibilityRuntime.emergencyStopped.collectAsState()
     val sessions by AiMcpPrefs.aiSessions.collectAsState()
     val memories by AiMcpPrefs.aiMemories.collectAsState()
 
-    var showConfig by remember { mutableStateOf(apiKey.isBlank()) }
-    var showKeyPlain by remember { mutableStateOf(false) }
     var showMemoryDialog by remember { mutableStateOf(false) }
     var showSessionsDialog by remember { mutableStateOf(false) }
+    var showScratchpadDialog by remember { mutableStateOf(false) }
     var showClearDialog by remember { mutableStateOf(false) }
-    var modelSearch by remember { mutableStateOf("") }
+    var rewindCandidateId by remember { mutableStateOf<Long?>(null) }
     var inputText by remember { mutableStateOf("") }
     val listState = rememberLazyListState()
 
@@ -142,11 +132,11 @@ fun AiAssistantScreen(
             subtitle = "${provider.code}${modelId.ifBlank { "未选模型" }} · $tokenLabel",
             onBack = onBack,
             actions = {
-                IconButton(onClick = { showConfig = !showConfig }) {
+                IconButton(onClick = onOpenSettings) {
                     Icon(
                         GlintIcons.Settings,
-                        contentDescription = "API 配置",
-                        tint = if (showConfig) colors.accent else colors.textSecondary,
+                        contentDescription = "AI 设置",
+                        tint = if (apiKey.isBlank()) colors.accent else colors.textSecondary,
                         modifier = Modifier.size(20.dp)
                     )
                 }
@@ -161,282 +151,60 @@ fun AiAssistantScreen(
             }
         )
 
-        // Compact Agent Harness toolbar: Sessions, Plan Mode, Memory, Compact
+        // Compact Agent Harness toolbar
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 14.dp, vertical = 4.dp),
+                .padding(horizontal = 14.dp, vertical = 5.dp),
             horizontalArrangement = Arrangement.spacedBy(7.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(colors.card)
-                    .border(0.7.dp, colors.border, RoundedCornerShape(10.dp))
-                    .clickable { showSessionsDialog = true }
-                    .padding(horizontal = 9.dp, vertical = 5.dp)
-            ) {
-                Text(
-                    "会话 (${sessions.size})",
-                    fontSize = 11.5.sp,
-                    color = colors.textPrimary,
-                    fontWeight = FontWeight.Medium
-                )
+            ToolbarChip("会话 (${sessions.size})", false) { showSessionsDialog = true }
+            ToolbarChip(if (ui.planModeOnly) "规划模式·开" else "规划模式", ui.planModeOnly) { vm.togglePlanMode() }
+            ToolbarChip("记忆 (${memories.size})", false) { showMemoryDialog = true }
+            ToolbarChip(
+                text = if (ui.compacting) "压缩中..." else if (ui.hasSummary) "已压缩" else "压缩",
+                active = ui.hasSummary,
+                enabled = !ui.compacting && !ui.loading && ui.messages.size >= 4
+            ) { vm.compactNow() }
+            ToolbarChip(if (ui.scratchpad.isNotBlank()) "草稿本•" else "草稿本", ui.scratchpad.isNotBlank()) {
+                showScratchpadDialog = true
             }
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(if (ui.planModeOnly) colors.accentSoft else colors.card)
-                    .border(0.7.dp, if (ui.planModeOnly) colors.accent else colors.border, RoundedCornerShape(10.dp))
-                    .clickable { vm.togglePlanMode() }
-                    .padding(horizontal = 9.dp, vertical = 5.dp)
-            ) {
-                Text(
-                    if (ui.planModeOnly) "规划模式·开" else "规划模式",
-                    fontSize = 11.5.sp,
-                    color = if (ui.planModeOnly) colors.accent else colors.textSecondary,
-                    fontWeight = FontWeight.Medium
-                )
-            }
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(colors.card)
-                    .border(0.7.dp, colors.border, RoundedCornerShape(10.dp))
-                    .clickable { showMemoryDialog = true }
-                    .padding(horizontal = 9.dp, vertical = 5.dp)
-            ) {
-                Text(
-                    "记忆 (${memories.size})",
-                    fontSize = 11.5.sp,
-                    color = colors.textPrimary,
-                    fontWeight = FontWeight.Medium
-                )
-            }
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(if (ui.hasSummary) colors.accentSoft else colors.card)
-                    .border(0.7.dp, if (ui.hasSummary) colors.accent.copy(alpha = 0.4f) else colors.border, RoundedCornerShape(10.dp))
-                    .clickable(enabled = !ui.compacting && !ui.loading && ui.messages.size >= 4) { vm.compactNow() }
-                    .padding(horizontal = 9.dp, vertical = 5.dp)
-            ) {
-                Text(
-                    if (ui.compacting) "压缩中..." else if (ui.hasSummary) "已压缩" else "压缩",
-                    fontSize = 11.5.sp,
-                    color = if (ui.hasSummary) colors.accent else colors.textSecondary,
-                    fontWeight = FontWeight.Medium
-                )
+            if (a11yConnected && allowScreenControl && !a11yStopped) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(colors.dangerSoft)
+                        .border(0.7.dp, colors.danger.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
+                        .clickable { GlintAccessibilityRuntime.emergencyStop() }
+                        .padding(horizontal = 9.dp, vertical = 5.dp)
+                ) {
+                    Text("急停", fontSize = 11.5.sp, color = colors.danger, fontWeight = FontWeight.Bold)
+                }
             }
         }
 
-        AnimatedVisibility(visible = showConfig) {
-            PureCard(
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp)
+        if (apiKey.isBlank()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 4.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(colors.accentSoft)
+                    .clickable { onOpenSettings() }
+                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Column(
-                    modifier = Modifier
-                        .heightIn(max = 420.dp)
-                        .verticalScroll(rememberScrollState())
-                        .padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(9.dp)
-                ) {
-                    Text("快捷预设", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        PresetChip("OpenAI") {
-                            AiMcpPrefs.setProviderType(context, AiProviderType.OPENAI)
-                            AiMcpPrefs.setBaseUrl(context, "https://api.openai.com/v1")
-                            AiMcpPrefs.setModelId(context, "gpt-4o-mini")
-                        }
-                        PresetChip("DeepSeek") {
-                            AiMcpPrefs.setProviderType(context, AiProviderType.OPENAI)
-                            AiMcpPrefs.setBaseUrl(context, "https://api.deepseek.com/v1")
-                            AiMcpPrefs.setModelId(context, "deepseek-chat")
-                        }
-                        PresetChip("Anthropic") {
-                            AiMcpPrefs.setProviderType(context, AiProviderType.ANTHROPIC)
-                            AiMcpPrefs.setBaseUrl(context, "https://api.anthropic.com/v1")
-                            AiMcpPrefs.setModelId(context, "claude-3-5-sonnet-latest")
-                        }
-                    }
-
-                    PureSegmentedControl(
-                        items = AiProviderType.entries.map { it.label },
-                        selectedIndex = AiProviderType.entries.indexOf(provider),
-                        onSelect = { idx ->
-                            AiMcpPrefs.setProviderType(context, AiProviderType.entries[idx])
-                        }
-                    )
-
-                    OutlinedTextField(
-                        value = baseUrl,
-                        onValueChange = { AiMcpPrefs.setBaseUrl(context, it) },
-                        label = { Text("Base URL（支持中转站/自建）", fontSize = 12.sp) },
-                        placeholder = { Text(provider.defaultBaseUrl, fontSize = 12.sp) },
-                        singleLine = true,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = aiFieldColors(colors)
-                    )
-
-                    OutlinedTextField(
-                        value = apiKey,
-                        onValueChange = { AiMcpPrefs.setApiKey(context, it) },
-                        label = { Text("API Key（仅存本机，绝不上传或暴露给 MCP）", fontSize = 12.sp) },
-                        singleLine = true,
-                        shape = RoundedCornerShape(12.dp),
-                        visualTransformation = if (showKeyPlain) VisualTransformation.None else PasswordVisualTransformation(),
-                        trailingIcon = {
-                            Text(
-                                if (showKeyPlain) "隐藏" else "显示",
-                                fontSize = 11.5.sp,
-                                color = colors.accent,
-                                modifier = Modifier
-                                    .clickable { showKeyPlain = !showKeyPlain }
-                                    .padding(horizontal = 10.dp, vertical = 4.dp)
-                            )
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = aiFieldColors(colors)
-                    )
-
-                    OutlinedTextField(
-                        value = modelId,
-                        onValueChange = { AiMcpPrefs.setModelId(context, it) },
-                        label = { Text("模型 ID", fontSize = 12.sp) },
-                        singleLine = true,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = aiFieldColors(colors)
-                    )
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        OutlinedButton(
-                            onClick = { vm.fetchModels() },
-                            enabled = !ui.fetchingModels,
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.weight(1f).height(42.dp)
-                        ) {
-                            if (ui.fetchingModels) {
-                                CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
-                            } else {
-                                Icon(GlintIcons.Refresh, null, modifier = Modifier.size(15.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text("拉取模型", fontSize = 12.sp)
-                            }
-                        }
-                        OutlinedButton(
-                            onClick = { vm.testConnection() },
-                            enabled = !ui.testingConnection,
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.weight(1f).height(42.dp)
-                        ) {
-                            if (ui.testingConnection) {
-                                CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
-                            } else {
-                                Text("测试连接", fontSize = 12.sp, color = colors.accent)
-                            }
-                        }
-                    }
-
-                    ui.modelFetchMessage?.let { msg ->
-                        Text(msg, fontSize = 11.5.sp, color = colors.textSecondary)
-                    }
-                    ui.testConnectionMessage?.let { msg ->
-                        Text(
-                            msg,
-                            fontSize = 11.5.sp,
-                            color = if (ui.testConnectionOk) colors.success else colors.danger
-                        )
-                    }
-
-                    if (baseUrl.contains("deepseek", ignoreCase = true) || modelId.contains("deepseek", ignoreCase = true)) {
-                        Text(
-                            "提示：DeepSeek 官方模型支持多轮对话、并行工具修改与推理记忆（deepseek-reasoner）；如需上传课表截图，请切换至支持视觉的模型（如 gpt-4o / gemini / claude / qwen-vl）。",
-                            fontSize = 11.sp,
-                            lineHeight = 15.sp,
-                            color = colors.textSecondary
-                        )
-                    }
-
-                    if (cachedModels.isNotEmpty()) {
-                        if (cachedModels.size > 10) {
-                            OutlinedTextField(
-                                value = modelSearch,
-                                onValueChange = { modelSearch = it },
-                                placeholder = { Text("筛选模型（共 ${cachedModels.size} 个）", fontSize = 11.5.sp) },
-                                singleLine = true,
-                                shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier.fillMaxWidth(),
-                                colors = aiFieldColors(colors)
-                            )
-                        }
-                        val shown = cachedModels.filter {
-                            modelSearch.isBlank() || it.contains(modelSearch, ignoreCase = true)
-                        }.take(24)
-                        Row(
-                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            shown.forEach { m ->
-                                val selected = m == modelId
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(if (selected) colors.accent else colors.cardSubtle)
-                                        .border(0.8.dp, if (selected) colors.accent else colors.border, RoundedCornerShape(10.dp))
-                                        .clickable { AiMcpPrefs.setModelId(context, m) }
-                                        .padding(horizontal = 10.dp, vertical = 6.dp)
-                                ) {
-                                    Text(
-                                        m,
-                                        fontSize = 11.sp,
-                                        color = if (selected) Color.White else colors.textPrimary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    SwitchRow(
-                        title = "记忆按需读取（省 Token）",
-                        subtitle = "开启时仅常驻置顶核心项与标签索引，其余由 AI 按需检索与自主合并压缩；关闭则全量注入",
-                        checked = memoryOnDemand,
-                        onCheckedChange = { AiMcpPrefs.setAiMemoryOnDemand(context, it) }
-                    )
-
-                    SwitchRow(
-                        title = "长对话自动压缩上下文",
-                        subtitle = "自动剥离旧截图 Base64，超长对话滚动生成摘要，防止 Token 暴涨",
-                        checked = autoCompact,
-                        onCheckedChange = { AiMcpPrefs.setAiAutoCompact(context, it) }
-                    )
-
-                    SwitchRow(
-                        title = "所有修改操作均需我手动确认",
-                        subtitle = "关闭时仅删除/清除异动等高风险操作弹出确认卡片",
-                        checked = confirmAllWrites,
-                        onCheckedChange = { AiMcpPrefs.setConfirmAllWrites(context, it) }
-                    )
-
-                    OutlinedTextField(
-                        value = customInstructions,
-                        onValueChange = { AiMcpPrefs.setAiCustomInstructions(context, it) },
-                        label = { Text("自定义 Agent 规则（类似 AGENTS.md）", fontSize = 12.sp) },
-                        placeholder = { Text("如：回答尽量简短；排课优先避开早八", fontSize = 11.5.sp) },
-                        maxLines = 4,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = aiFieldColors(colors)
-                    )
-                }
+                Text(
+                    "尚未配置 API Key（支持 OpenAI / DeepSeek / Anthropic）",
+                    fontSize = 12.sp,
+                    color = colors.accent,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.weight(1f)
+                )
+                Text("去设置 ›", fontSize = 12.sp, color = colors.accent, fontWeight = FontWeight.Bold)
             }
         }
 
@@ -455,7 +223,7 @@ fun AiAssistantScreen(
                 item {
                     AiEmptyState(
                         onPickPrompt = { prompt ->
-                            if (apiKey.isBlank()) showConfig = true
+                            if (apiKey.isBlank()) onOpenSettings()
                             else vm.sendMessage(prompt)
                         },
                         onPickImage = { imagePicker.launch("image/*") }
@@ -464,7 +232,12 @@ fun AiAssistantScreen(
             }
 
             items(ui.messages, key = { it.id }) { bubble ->
-                AiBubbleView(bubble = bubble)
+                AiBubbleView(
+                    bubble = bubble,
+                    onRewind = if (bubble.isUser && !ui.loading && !ui.compacting) {
+                        { rewindCandidateId = bubble.id }
+                    } else null
+                )
             }
 
             ui.pendingConfirm?.let { pending ->
@@ -544,12 +317,12 @@ fun AiAssistantScreen(
                 }
             }
 
-            // Slash command quick-complete bar when typing "/"
             if (inputText.startsWith("/")) {
                 val cmds = listOf(
                     "/new" to "新对话",
                     "/plan" to "规划模式",
-                    "/compact" to "压缩",
+                    "/compact" to "压缩(可加重点)",
+                    "/rewind" to "回溯上轮",
                     "/memory" to "记忆",
                     "/today" to "今日课表",
                     "/css" to "样式表",
@@ -605,11 +378,17 @@ fun AiAssistantScreen(
                 OutlinedTextField(
                     value = inputText,
                     onValueChange = { inputText = it },
-                    placeholder = { Text("发指令、输 / 看快捷命令或传截图…", fontSize = 13.sp, color = colors.textMuted) },
+                    placeholder = { Text("发指令、输 / 看命令或传截图…", fontSize = 13.sp, color = colors.textMuted) },
                     maxLines = 4,
                     shape = RoundedCornerShape(16.dp),
                     modifier = Modifier.weight(1f),
-                    colors = aiFieldColors(colors)
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = colors.accent,
+                        unfocusedBorderColor = colors.border,
+                        focusedTextColor = colors.textPrimary,
+                        unfocusedTextColor = colors.textPrimary,
+                        cursorColor = colors.accent
+                    )
                 )
 
                 val isBusy = ui.loading || ui.compacting
@@ -632,10 +411,12 @@ fun AiAssistantScreen(
                                     }
                                     trimmed.equals("/new", ignoreCase = true) ||
                                         trimmed.equals("/plan", ignoreCase = true) ||
-                                        trimmed.equals("/compact", ignoreCase = true) -> {
+                                        trimmed.equals("/rewind", ignoreCase = true) ||
+                                        trimmed.equals("/compact", ignoreCase = true) ||
+                                        trimmed.startsWith("/compact ", ignoreCase = true) -> {
                                         inputText = ""; vm.handleUserInput(trimmed)
                                     }
-                                    apiKey.isBlank() -> showConfig = true
+                                    apiKey.isBlank() -> onOpenSettings()
                                     else -> {
                                         val toSend = inputText
                                         inputText = ""
@@ -679,6 +460,66 @@ fun AiAssistantScreen(
         )
     }
 
+    if (showScratchpadDialog) {
+        var spDraft by remember(ui.scratchpad) { mutableStateOf(ui.scratchpad) }
+        AlertDialog(
+            onDismissRequest = { showScratchpadDialog = false },
+            containerColor = colors.card,
+            shape = RoundedCornerShape(22.dp),
+            title = { Text("工作草稿本 (SCRATCHPAD)", fontSize = 15.5.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "类似 Pi 的外部草稿本，跨长对话压缩无损保留，仅存于应用私有目录。",
+                        fontSize = 11.5.sp,
+                        color = colors.textSecondary
+                    )
+                    OutlinedTextField(
+                        value = spDraft,
+                        onValueChange = { spDraft = it.take(1200) },
+                        modifier = Modifier.fillMaxWidth().height(160.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        placeholder = { Text("为空，AI 可在多步任务中自动写入", fontSize = 12.sp) }
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { vm.updateScratchpadManual(""); showScratchpadDialog = false }) {
+                    Text("清空", color = colors.danger)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { vm.updateScratchpadManual(spDraft); showScratchpadDialog = false }) {
+                    Text("保存", color = colors.accent, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        )
+    }
+
+    rewindCandidateId?.let { targetId ->
+        AlertDialog(
+            onDismissRequest = { rewindCandidateId = null },
+            containerColor = colors.card,
+            shape = RoundedCornerShape(22.dp),
+            title = { Text("回溯到此检查点？", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary) },
+            text = {
+                Text(
+                    "将回退该条消息及之后的对话上下文（不会撤销已写入课表的修改），方便重新换方向提问。",
+                    fontSize = 12.5.sp,
+                    color = colors.textSecondary
+                )
+            },
+            dismissButton = {
+                TextButton(onClick = { rewindCandidateId = null }) { Text("取消", color = colors.textSecondary) }
+            },
+            confirmButton = {
+                TextButton(onClick = { vm.rewindToUserBubble(targetId); rewindCandidateId = null }) {
+                    Text("确认回溯", color = colors.accent, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        )
+    }
+
     if (showClearDialog) {
         AlertDialog(
             onDismissRequest = { showClearDialog = false },
@@ -687,40 +528,24 @@ fun AiAssistantScreen(
             title = { Text("清除数据", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        "请选择要清除的范围（不会影响课表课程与待办）：",
-                        fontSize = 12.5.sp,
-                        color = colors.textSecondary
-                    )
+                    Text("请选择要清除的范围（不影响课程与待办）：", fontSize = 12.5.sp, color = colors.textSecondary)
                     OutlinedButton(
-                        onClick = {
-                            vm.clearChat(clearSummary = true)
-                            showClearDialog = false
-                        },
+                        onClick = { vm.clearChat(clearSummary = true); showClearDialog = false },
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp)
                     ) { Text("仅清空当前对话与摘要", fontSize = 13.sp, color = colors.textPrimary) }
                     OutlinedButton(
-                        onClick = {
-                            vm.clearAllSessions()
-                            showClearDialog = false
-                        },
+                        onClick = { vm.clearAllSessions(); showClearDialog = false },
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp)
                     ) { Text("清空全部历史会话（${sessions.size} 个）", fontSize = 13.sp, color = colors.textPrimary) }
                     OutlinedButton(
-                        onClick = {
-                            vm.clearAllMemories()
-                            showClearDialog = false
-                        },
+                        onClick = { vm.clearAllMemories(); showClearDialog = false },
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp)
                     ) { Text("仅清空全部本地记忆（${memories.size} 条）", fontSize = 13.sp, color = colors.textPrimary) }
                     OutlinedButton(
-                        onClick = {
-                            vm.resetAll()
-                            showClearDialog = false
-                        },
+                        onClick = { vm.resetAll(); showClearDialog = false },
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp)
                     ) { Text("全部重置（会话 + 记忆）", fontSize = 13.sp, color = colors.danger) }
@@ -734,16 +559,31 @@ fun AiAssistantScreen(
 }
 
 @Composable
-private fun PresetChip(label: String, onClick: () -> Unit) {
+private fun ToolbarChip(
+    text: String,
+    active: Boolean,
+    enabled: Boolean = true,
+    onClick: () -> Unit
+) {
     val colors = LocalPureColors.current
     Box(
         modifier = Modifier
             .clip(RoundedCornerShape(10.dp))
-            .background(colors.accentSoft)
-            .clickable { onClick() }
-            .padding(horizontal = 10.dp, vertical = 5.dp)
+            .background(if (active) colors.accentSoft else colors.card)
+            .border(0.7.dp, if (active) colors.accent.copy(alpha = 0.6f) else colors.border, RoundedCornerShape(10.dp))
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 9.dp, vertical = 5.dp)
     ) {
-        Text(label, fontSize = 11.5.sp, color = colors.accent, fontWeight = FontWeight.SemiBold)
+        Text(
+            text,
+            fontSize = 11.5.sp,
+            color = when {
+                !enabled -> colors.textMuted
+                active -> colors.accent
+                else -> colors.textPrimary
+            },
+            fontWeight = FontWeight.Medium
+        )
     }
 }
 
@@ -782,7 +622,7 @@ private fun MemoryManagerDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    "置顶项（最多 3 条）常驻提示词，其余默认由 AI 按需检索、自主合并压缩或删除。切勿存放密钥。",
+                    "置顶项（≤3 条）常驻提示词，其余默认由 AI 按需检索、自主合并压缩或删除。切勿存放密钥。",
                     fontSize = 11.5.sp,
                     color = colors.textSecondary
                 )
@@ -793,16 +633,10 @@ private fun MemoryManagerDialog(
                         placeholder = { Text("例如：周三下午不排课", fontSize = 12.sp) },
                         singleLine = true,
                         shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.weight(1f),
-                        colors = aiFieldColors(colors)
+                        modifier = Modifier.weight(1f)
                     )
                     OutlinedButton(
-                        onClick = {
-                            if (draft.isNotBlank()) {
-                                onAdd(draft)
-                                draft = ""
-                            }
-                        },
+                        onClick = { if (draft.isNotBlank()) { onAdd(draft); draft = "" } },
                         shape = RoundedCornerShape(10.dp),
                         modifier = Modifier.height(48.dp)
                     ) { Text("添加", fontSize = 12.sp) }
@@ -869,7 +703,7 @@ private fun AiEmptyState(
         "看看今天和明天有什么课",
         "设置国庆 10月1日-7日 放假，10月10日补周三课",
         "切换为小米风格并开启流光棱镜液态玻璃",
-        "记住我喜欢莫兰迪柔和配色，并把课前提醒改成提前20分钟静音"
+        "帮我美化一下类 CSS 样式表并同步配色"
     )
     PureCard {
         Column(
@@ -878,10 +712,10 @@ private fun AiEmptyState(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(GlintIcons.Sparkles, null, tint = colors.accent, modifier = Modifier.size(20.dp))
-                Text("支持 o/ (含 DeepSeek) 与 a/ API", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = colors.textPrimary)
+                Text("琉课 AI 智能管家", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = colors.textPrimary)
             }
             Text(
-                "支持正常多轮对话、一次性并行执行多项修改、本地记忆与长对话自动压缩；也可以直接上传课表或考试截图识别录入。",
+                "支持多轮对话、Markdown 表格/代码块、并行批量修改、类 CSS 换肤、规划模式与按需记忆；点击右上角齿轮进入独立设置页。",
                 fontSize = 12.5.sp,
                 lineHeight = 18.sp,
                 color = colors.textSecondary
@@ -917,7 +751,10 @@ private fun AiEmptyState(
 }
 
 @Composable
-private fun AiBubbleView(bubble: AiChatBubble) {
+private fun AiBubbleView(
+    bubble: AiChatBubble,
+    onRewind: (() -> Unit)? = null
+) {
     val colors = LocalPureColors.current
     if (bubble.isSystemNote) {
         Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -1044,6 +881,14 @@ private fun AiBubbleView(bubble: AiChatBubble) {
                         Text(bubble.text, color = fg, fontSize = 13.sp, lineHeight = 19.sp)
                     }
                 }
+            }
+            if (bubble.isUser && onRewind != null) {
+                Text(
+                    "回溯",
+                    fontSize = 10.sp,
+                    color = colors.textMuted,
+                    modifier = Modifier.clickable { onRewind() }.padding(horizontal = 6.dp, vertical = 1.dp)
+                )
             }
         }
     }
@@ -1187,13 +1032,3 @@ private fun SessionListDialog(
         }
     )
 }
-
-@Composable
-private fun aiFieldColors(colors: com.glintschedule.app.ui.theme.PureColors) =
-    OutlinedTextFieldDefaults.colors(
-        focusedBorderColor = colors.accent,
-        unfocusedBorderColor = colors.border,
-        focusedTextColor = colors.textPrimary,
-        unfocusedTextColor = colors.textPrimary,
-        cursorColor = colors.accent
-    )

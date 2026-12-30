@@ -1,6 +1,9 @@
 package com.glintschedule.app.ai
 
 import android.content.Context
+import com.glintschedule.app.control.DeviceControlBridge
+import com.glintschedule.app.control.DeviceScreenshotReader
+import com.glintschedule.app.control.GlintAccessibilityRuntime
 import com.glintschedule.app.data.db.CourseEntity
 import com.glintschedule.app.data.db.CourseExceptionEntity
 import com.glintschedule.app.data.db.CourseExceptionType
@@ -18,6 +21,7 @@ import com.glintschedule.app.data.prefs.ThemePrefs
 import com.glintschedule.app.data.prefs.WindowEffectMode
 import com.glintschedule.app.data.repository.AutomationRuleResolver
 import com.glintschedule.app.data.repository.ScheduleRepository
+import com.glintschedule.app.engine.AutomationExecutor
 import com.glintschedule.app.engine.ScheduleCalculator
 import com.glintschedule.app.model.AppLaunchMode
 import com.glintschedule.app.model.AudioAction
@@ -69,7 +73,9 @@ data class GlintToolSpec(
 data class ToolExecResult(
     val ok: Boolean,
     val summary: String,
-    val dataJson: JsonElement
+    val dataJson: JsonElement,
+    val attachedImage: EncodedImageAttachment? = null,
+    val updatedScratchpad: String? = null
 )
 
 /**
@@ -565,14 +571,131 @@ object GlintToolSchemas {
                 ),
                 required = listOf("action")
             )
+        ),
+        // ---- Local In-App Agent Only Tools (5, strictly hidden & blocked on LAN MCP) ----
+        GlintToolSpec(
+            name = "update_scratchpad",
+            description = "更新当前会话的外部工作草稿本（类似 SCRATCHPAD.md，≤1200 字）。跨上下文压缩无损保留，适合记录复杂多步任务进度、待核对课程或临时 ID。",
+            isWrite = true,
+            isDestructive = false,
+            parametersSchema = objectSchema(
+                properties = mapOf(
+                    "content" to strProp("新的草稿本完整内容（传空字符串清空）")
+                ),
+                required = listOf("content")
+            )
+        ),
+        GlintToolSpec(
+            name = "list_recent_screenshots",
+            description = "列出手机「截屏/Screenshots」相册中最近的截屏元数据（仅含 ID/文件名/时间/尺寸），不读取像素。仅限本机应用内 AI 开启权限后使用。",
+            isWrite = false,
+            isDestructive = false,
+            parametersSchema = objectSchema(
+                properties = mapOf(
+                    "limit" to intProp("返回数量 1..8，默认 5", 1, 8)
+                )
+            )
+        ),
+        GlintToolSpec(
+            name = "read_screenshot",
+            description = "读取手机截屏相册中指定或最新一张截图并附加到当前视觉上下文中供识图分析（如识别课表、考试通知或调休公告）。",
+            isWrite = false,
+            isDestructive = false,
+            parametersSchema = objectSchema(
+                properties = mapOf(
+                    "mediaId" to intProp("可选，从 list_recent_screenshots 获取的 mediaId；不传默认读最新一张")
+                )
+            )
+        ),
+        GlintToolSpec(
+            name = "control_device",
+            description = "通过 Android 官方接口执行系统级手机控制：音量/勿扰、亮度、打开/解冻应用（支持雹 Hail）、创建系统闹钟或打开系统面板。",
+            isWrite = true,
+            isDestructive = false,
+            parametersSchema = objectSchema(
+                properties = mapOf(
+                    "action" to enumStrProp(
+                        listOf("set_audio", "set_brightness", "open_app", "hail", "set_alarm", "open_panel"),
+                        "操作类型"
+                    ),
+                    "audioMode" to enumStrProp(
+                        listOf("NORMAL", "VIBRATE", "SILENT", "DND_PRIORITY", "DND_TOTAL_SILENCE"),
+                        "set_audio 必填"
+                    ),
+                    "brightnessPercent" to intProp("set_brightness 必填 5..100", 5, 100),
+                    "app" to strProp("open_app/hail 使用的应用名称或包名"),
+                    "hailAction" to enumStrProp(
+                        listOf("FREEZE", "UNFREEZE", "LAUNCH", "FREEZE_TAG", "UNFREEZE_TAG", "FREEZE_AUTO"),
+                        "hail 子动作"
+                    ),
+                    "hailTag" to strProp("hail 标签名"),
+                    "hour" to intProp("set_alarm 小时 0..23", 0, 23),
+                    "minute" to intProp("set_alarm 分钟 0..59", 0, 59),
+                    "message" to strProp("set_alarm 闹钟备注"),
+                    "panel" to enumStrProp(listOf("WIFI", "BLUETOOTH", "ALARM", "SETTINGS"), "open_panel 目标面板")
+                ),
+                required = listOf("action")
+            )
+        ),
+        GlintToolSpec(
+            name = "screen_control",
+            description = "通过用户手动开启的无障碍服务查看当前屏幕语义树/实时截屏，并执行点击、滑动、输入或返回/桌面操作（已内置支付/银行/密码页面硬黑名单）。",
+            isWrite = true,
+            isDestructive = true,
+            parametersSchema = objectSchema(
+                properties = mapOf(
+                    "action" to enumStrProp(
+                        listOf("inspect_ui", "capture_screen", "tap", "tap_text", "swipe", "input_text", "global_action"),
+                        "屏幕操控动作"
+                    ),
+                    "x" to intProp("tap 坐标 X"),
+                    "y" to intProp("tap 坐标 Y"),
+                    "x2" to intProp("swipe 终点 X"),
+                    "y2" to intProp("swipe 终点 Y"),
+                    "durationMs" to intProp("swipe 持续毫秒 100..1200", 100, 1200),
+                    "text" to strProp("tap_text 目标文本 或 input_text 输入内容"),
+                    "targetText" to strProp("input_text 可选目标输入框提示词"),
+                    "globalAction" to enumStrProp(listOf("BACK", "HOME", "RECENTS", "NOTIFICATIONS"), "global_action 类型")
+                ),
+                required = listOf("action")
+            )
         )
+    )
+
+    /** Tools strictly forbidden from LAN MCP remote invocation and hidden from MCP tools/list. */
+    val localOnlyToolNames: Set<String> = setOf(
+        "update_scratchpad",
+        "list_recent_screenshots",
+        "read_screenshot",
+        "control_device",
+        "screen_control"
     )
 
     fun specByName(name: String): GlintToolSpec? = allSpecs.firstOrNull { it.name == name }
 
-    fun toOpenAiToolsJson(readOnlyOnly: Boolean = false): JsonArray = buildJsonArray {
-        for (spec in allSpecs) {
-            if (readOnlyOnly && spec.isWrite && spec.name != "manage_memory") continue
+    private fun filterInAppSpecs(
+        readOnlyOnly: Boolean,
+        allowScreenshots: Boolean,
+        allowDeviceControl: Boolean,
+        allowScreenControl: Boolean
+    ): List<GlintToolSpec> = allSpecs.filter { spec ->
+        when {
+            spec.name == "list_recent_screenshots" || spec.name == "read_screenshot" -> allowScreenshots
+            spec.name == "control_device" -> allowDeviceControl && !readOnlyOnly
+            spec.name == "screen_control" -> allowScreenControl && !readOnlyOnly
+            spec.name == "update_scratchpad" -> true
+            readOnlyOnly && spec.isWrite && spec.name != "manage_memory" -> false
+            else -> true
+        }
+    }
+
+    fun toOpenAiToolsJson(
+        readOnlyOnly: Boolean = false,
+        allowScreenshots: Boolean = false,
+        allowDeviceControl: Boolean = false,
+        allowScreenControl: Boolean = false
+    ): JsonArray = buildJsonArray {
+        for (spec in filterInAppSpecs(readOnlyOnly, allowScreenshots, allowDeviceControl, allowScreenControl)) {
             add(buildJsonObject {
                 put("type", "function")
                 put("function", buildJsonObject {
@@ -584,9 +707,13 @@ object GlintToolSchemas {
         }
     }
 
-    fun toAnthropicToolsJson(readOnlyOnly: Boolean = false): JsonArray = buildJsonArray {
-        for (spec in allSpecs) {
-            if (readOnlyOnly && spec.isWrite && spec.name != "manage_memory") continue
+    fun toAnthropicToolsJson(
+        readOnlyOnly: Boolean = false,
+        allowScreenshots: Boolean = false,
+        allowDeviceControl: Boolean = false,
+        allowScreenControl: Boolean = false
+    ): JsonArray = buildJsonArray {
+        for (spec in filterInAppSpecs(readOnlyOnly, allowScreenshots, allowDeviceControl, allowScreenControl)) {
             add(buildJsonObject {
                 put("name", spec.name)
                 put("description", spec.description)
@@ -597,6 +724,8 @@ object GlintToolSchemas {
 
     fun toMcpToolsJson(allowWrite: Boolean, allowDelete: Boolean): JsonArray = buildJsonArray {
         for (spec in allSpecs) {
+            // Hard security boundary: never expose phone screenshots/control/scratchpad to LAN MCP
+            if (spec.name in localOnlyToolNames) continue
             val permissionTag = when {
                 spec.isDestructive && !allowDelete -> " [当前已禁止远程删除]"
                 spec.isWrite && !allowWrite -> " [当前只读模式已禁用写入]"
@@ -617,8 +746,10 @@ object GlintToolSchemas {
 
 class GlintToolEngine(
     private val context: Context,
-    private val repository: ScheduleRepository
+    private val repository: ScheduleRepository,
+    private val automationExecutor: AutomationExecutor
 ) {
+    private val deviceControl = DeviceControlBridge(context, automationExecutor)
     fun summarizeCallForConfirm(toolName: String, args: JsonObject): String = when (toolName) {
         "delete_courses" -> {
             val ids = args["courseIds"]?.let { runCatching { it.jsonArray.mapNotNull { e -> e.jsonPrimitive.longOrNull } }.getOrNull() }.orEmpty()
@@ -676,6 +807,9 @@ class GlintToolEngine(
         }
         "save_memory" -> "保存本机记忆：${args["content"]?.jsonPrimitive?.content.orEmpty().take(40)}"
         "manage_memory" -> "管理本机记忆 (${args["action"]?.jsonPrimitive?.content.orEmpty()})"
+        "update_scratchpad" -> "更新工作草稿本"
+        "control_device" -> "手机控制：${args["action"]?.jsonPrimitive?.content.orEmpty()} ${args["app"]?.jsonPrimitive?.content ?: args["audioMode"]?.jsonPrimitive?.content ?: args["brightnessPercent"]?.jsonPrimitive?.content.orEmpty()}"
+        "screen_control" -> "屏幕操控：${args["action"]?.jsonPrimitive?.content.orEmpty()} ${args["text"]?.jsonPrimitive?.content.orEmpty()}"
         else -> "执行工具：$toolName"
     }
 
@@ -688,6 +822,11 @@ class GlintToolEngine(
     ): ToolExecResult {
         val spec = GlintToolSchemas.specByName(toolName)
             ?: return errorResult("未知工具：$toolName")
+
+        // Hard security isolation: phone control/screenshot/scratchpad NEVER run via LAN MCP
+        if (caller == ToolCaller.LAN_MCP && toolName in GlintToolSchemas.localOnlyToolNames) {
+            return errorResult("安全拦截：工具 $toolName 仅限本机应用内 AI 助手使用，禁止通过局域网 MCP 调用")
+        }
 
         val isMemoryRead = toolName == "manage_memory" &&
             args.str("action")?.lowercase() in setOf("recall", "list")
@@ -722,6 +861,11 @@ class GlintToolEngine(
                 "update_app_settings" -> updateAppSettings(args)
                 "save_memory" -> saveMemory(args)
                 "manage_memory" -> manageMemory(args, caller)
+                "update_scratchpad" -> updateScratchpad(args)
+                "list_recent_screenshots" -> listRecentScreenshots(args)
+                "read_screenshot" -> readScreenshot(args)
+                "control_device" -> controlDevice(args)
+                "screen_control" -> screenControl(args)
                 else -> errorResult("未实现的工具：$toolName")
             }
         }.getOrElse { e ->
@@ -1684,6 +1828,161 @@ class GlintToolEngine(
         put("content", m.content)
         put("pinned", m.pinned)
         put("tags", buildJsonArray { m.tags.forEach { add(JsonPrimitive(it)) } })
+    }
+
+    private fun updateScratchpad(args: JsonObject): ToolExecResult {
+        val content = args.str("content").orEmpty().take(1200)
+        return ToolExecResult(
+            ok = true,
+            summary = if (content.isBlank()) "已清空工作草稿本" else "已更新工作草稿本（${content.length} 字）",
+            dataJson = buildJsonObject { put("length", content.length) },
+            updatedScratchpad = content
+        )
+    }
+
+    private fun listRecentScreenshots(args: JsonObject): ToolExecResult {
+        if (!AiMcpPrefs.aiAllowReadScreenshots.value) {
+            return errorResult("未开启「允许读取手机最近截屏」开关")
+        }
+        if (!DeviceScreenshotReader.hasPermission(context)) {
+            return errorResult("缺少相册/图片读取权限，请在 AI 配置面板中点击开启授权")
+        }
+        val limit = args.int("limit")?.coerceIn(1, 8) ?: 5
+        val list = DeviceScreenshotReader.listRecentScreenshots(context, limit)
+        return ToolExecResult(
+            true,
+            "找到 ${list.size} 张最近截屏",
+            buildJsonArray {
+                list.forEach { s ->
+                    add(buildJsonObject {
+                        put("mediaId", s.mediaId)
+                        put("displayName", s.displayName)
+                        put("dateAddedSec", s.dateAddedSec)
+                        put("width", s.width)
+                        put("height", s.height)
+                    })
+                }
+            }
+        )
+    }
+
+    private suspend fun readScreenshot(args: JsonObject): ToolExecResult {
+        if (!AiMcpPrefs.aiAllowReadScreenshots.value) {
+            return errorResult("未开启「允许读取手机最近截屏」开关")
+        }
+        val res = DeviceScreenshotReader.loadScreenshotAsAttachment(context, args.long("mediaId"))
+        return res.fold(
+            onSuccess = { (meta, encoded) ->
+                ToolExecResult(
+                    ok = true,
+                    summary = "已读取截屏：${meta.displayName}（${encoded.width}×${encoded.height}）",
+                    dataJson = buildJsonObject {
+                        put("mediaId", meta.mediaId)
+                        put("displayName", meta.displayName)
+                        put("width", encoded.width)
+                        put("height", encoded.height)
+                    },
+                    attachedImage = encoded
+                )
+            },
+            onFailure = { err -> errorResult(err.message ?: "读取截屏失败") }
+        )
+    }
+
+    private fun controlDevice(args: JsonObject): ToolExecResult {
+        if (!AiMcpPrefs.aiAllowDeviceControl.value) {
+            return errorResult("未开启「允许系统级手机控制」开关")
+        }
+        val res = when (args.str("action")?.lowercase()) {
+            "set_audio" -> deviceControl.setAudio(args.str("audioMode").orEmpty())
+            "set_brightness" -> {
+                val pct = args.int("brightnessPercent") ?: return errorResult("缺少 brightnessPercent")
+                deviceControl.setBrightness(pct)
+            }
+            "open_app" -> deviceControl.openApp(args.str("app").orEmpty())
+            "hail" -> deviceControl.hailAction(args.str("hailAction").orEmpty(), args.str("app"), args.str("hailTag"))
+            "set_alarm" -> {
+                val h = args.int("hour") ?: return errorResult("缺少 hour")
+                val m = args.int("minute") ?: return errorResult("缺少 minute")
+                deviceControl.setSystemAlarm(h, m, args.str("message").orEmpty())
+            }
+            "open_panel" -> deviceControl.openPanel(args.str("panel").orEmpty())
+            else -> return errorResult("不支持的 control_device action")
+        }
+        return res.fold(
+            onSuccess = { msg -> ToolExecResult(true, msg, buildJsonObject { put("message", msg) }) },
+            onFailure = { err -> errorResult(err.message ?: "手机控制失败") }
+        )
+    }
+
+    private suspend fun screenControl(args: JsonObject): ToolExecResult {
+        if (!AiMcpPrefs.aiAllowScreenControl.value) {
+            return errorResult("未开启「允许无障碍屏幕操控」开关")
+        }
+        if (GlintAccessibilityRuntime.emergencyStopped.value) {
+            return errorResult("已触发紧急停止，请先在 AI 配置面板恢复无障碍操控")
+        }
+        val service = GlintAccessibilityRuntime.currentService()
+            ?: return errorResult("无障碍服务未连接，请先在系统设置中开启「琉课 AI 屏幕操控辅助」")
+
+        return when (args.str("action")?.lowercase()) {
+            "inspect_ui" -> service.inspectUiTree().fold(
+                onSuccess = { tree -> ToolExecResult(true, "已读取当前屏幕 ${tree["nodeCount"]} 个控件", tree) },
+                onFailure = { err -> errorResult(err.message ?: "读取界面失败") }
+            )
+            "capture_screen" -> service.captureCurrentScreen().fold(
+                onSuccess = { img ->
+                    ToolExecResult(
+                        ok = true,
+                        summary = "已捕获当前屏幕（${img.width}×${img.height}）",
+                        dataJson = buildJsonObject { put("width", img.width); put("height", img.height) },
+                        attachedImage = img
+                    )
+                },
+                onFailure = { err -> errorResult(err.message ?: "截屏失败") }
+            )
+            "tap" -> {
+                val x = args.int("x") ?: return errorResult("缺少 x")
+                val y = args.int("y") ?: return errorResult("缺少 y")
+                service.tap(x.toFloat(), y.toFloat()).fold(
+                    onSuccess = { msg -> ToolExecResult(true, msg, buildJsonObject { put("message", msg) }) },
+                    onFailure = { err -> errorResult(err.message ?: "点击失败") }
+                )
+            }
+            "tap_text" -> {
+                val q = args.str("text").orEmpty()
+                if (q.isBlank()) return errorResult("缺少 text")
+                service.tapByText(q).fold(
+                    onSuccess = { msg -> ToolExecResult(true, msg, buildJsonObject { put("message", msg) }) },
+                    onFailure = { err -> errorResult(err.message ?: "点击文本失败") }
+                )
+            }
+            "swipe" -> {
+                val x1 = args.int("x") ?: return errorResult("缺少 x")
+                val y1 = args.int("y") ?: return errorResult("缺少 y")
+                val x2 = args.int("x2") ?: return errorResult("缺少 x2")
+                val y2 = args.int("y2") ?: return errorResult("缺少 y2")
+                val dur = args.int("durationMs")?.toLong() ?: 320L
+                service.swipe(x1.toFloat(), y1.toFloat(), x2.toFloat(), y2.toFloat(), dur).fold(
+                    onSuccess = { msg -> ToolExecResult(true, msg, buildJsonObject { put("message", msg) }) },
+                    onFailure = { err -> errorResult(err.message ?: "滑动失败") }
+                )
+            }
+            "input_text" -> {
+                val text = args.str("text").orEmpty()
+                service.inputText(text, args.str("targetText")).fold(
+                    onSuccess = { msg -> ToolExecResult(true, msg, buildJsonObject { put("message", msg) }) },
+                    onFailure = { err -> errorResult(err.message ?: "输入文本失败") }
+                )
+            }
+            "global_action" -> {
+                service.performGlobal(args.str("globalAction").orEmpty()).fold(
+                    onSuccess = { msg -> ToolExecResult(true, msg, buildJsonObject { put("message", msg) }) },
+                    onFailure = { err -> errorResult(err.message ?: "全局操作失败") }
+                )
+            }
+            else -> errorResult("不支持的 screen_control action")
+        }
     }
 
     private fun errorResult(msg: String) = ToolExecResult(
