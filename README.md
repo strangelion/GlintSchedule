@@ -4,7 +4,7 @@
 
 [![License: AGPL v3](https://img.shields.io/badge/License-AGPL_v3-blue.svg)](./LICENSE)
 
-- **官方包名**：`com.glintschedule.app`（当前版本 `v1.5.2`）
+- **官方包名**：`com.glintschedule.app`（当前版本 `v1.6.0`）
 - **开源协议**：GNU AGPL-3.0（禁止闭源商用套壳）
 
 ## 为什么做琉课？
@@ -12,7 +12,7 @@
 - 小爱课程表关停，而现有第三方课表往往广告繁多、界面臃肿、常驻 WebView 耗电占内存、后台被杀后漏提醒。
 - **琉课（GlintSchedule）** 使用 **Kotlin + Jetpack Compose 纯原生** 编写，主进程完全不加载 WebView / Chromium 内核（教务导入运行在独立 `:importer` 进程中，退出即销毁）；使用系统级 `AlarmManager` 精准唤醒与原生倒计时通知，真正做到轻量、省电、准时。
 
-## 核心特性（v1.5.1）
+## 核心特性（v1.6.0）
 
 - **官方多品牌系统风格 + 6 套动画预设 + 预判式返回开关**：
   - 内置 **琉课默认 / 小米 HyperOS / OPPO ColorOS / vivo OriginOS / 三星 OneUI / Apple iOS** 6 套官方风格色板与卡片圆角，支持「匹配本机」一键识别。
@@ -37,7 +37,7 @@
   - 兼容 Android 16 实况通知（`POST_PROMOTED_NOTIFICATIONS` / `ProgressStyle`）、小米 HyperOS 焦点通知、OPPO ColorOS / vivo OriginOS / 魅族 Flyme 扩展参数，无白名单时平滑回退为原生倒计时通知。
 - **内置多模态 AI 课表助手（`o/` 含 DeepSeek 与 `a/` API）**：
   - 同时兼容 **OpenAI 兼容 (`o/`)**、**DeepSeek（一键预设 + `deepseek-reasoner` 推理记忆兼容）** 与 **Anthropic 兼容 (`a/`)** 接口及中转站地址，支持一键 **拉取模型列表**、**测试连接（测速 + Ping 兜底）**，API Key 仅保存在本机 `MODE_PRIVATE` 存储。
-  - 支持直接从相册 **上传课表/考试通知截图**（端侧自动压缩至 `≤1440px` JPEG），通过统一工具引擎（**20 项工具**）支持正常多轮对话、**单轮并行多项修改**、增删改课程、设置放假区间/调休补课、录入精确时间考试、管理待办作业、调整自动化规则（含雹解冻/冻结）、**直接读取/编写/导入 `:root { --var: val; }` 类 CSS 样式表并一键同步课程配色**。
+  - 支持直接从相册 **上传课表/考试通知截图**（端侧自动压缩至 `≤1440px` JPEG），通过统一工具引擎（**25 项工具**，其中 20 项向 MCP 开放、5 项仅限本机 AI）支持正常多轮对话、**单轮并行多项修改**、增删改课程、设置放假区间/调休补课、录入精确时间考试、管理待办作业、调整自动化规则（含雹解冻/冻结）、**直接读取/编写/导入 `:root { --var: val; }` 类 CSS 样式表并一键同步课程配色**。
   - **Pi / DeepSeek Harness 上下文架构**：`system` 头部保持 100% 静态以最大化 **KV Prefix Cache 命中率**，动态状态（日期/置顶记忆/标签索引/跨压缩 **工作草稿本 `SCRATCHPAD`** / 滚动摘要 / 规划模式）统一置于尾部注入；支持 **无损检查点回溯**、带焦点指令的 **`/compact 重点`**、**多会话本地持久化（最近 10 个）**、**斜杠命令**（`/new` `/plan` `/compact` `/rewind` `/memory` `/today` `/css` `/clear`）、**思考过程折叠卡片**与原生 **Markdown 渲染**（不含公式）。
   - **可选本机手机能力（默认全关，严禁局域网 MCP 调用，全私有目录零外部落盘）**：可按需开启 **自主读取手机最近截屏**（仅限 `Screenshots`/截屏相册，内存压缩不产生临时文件）、**系统级控制**（静音/勿扰/亮度/系统闹钟/打开与雹解冻应用）与 **可选无障碍屏幕操控**（查看语义控件树/实时截屏/点击滑动/输入，自带 **流光呼吸边框 + 点击水波纹 + 滑动光轨 + 顶部急停胶囊**，无需额外悬浮窗权限，闲置自动移除零耗电；内置 **支付/银行/密码管理器/验证器/短信验证码硬黑名单**）。所有 AI 会话统一收纳在应用私有 `filesDir/ai_agent/` 目录内。
   - 内置交互式安全确认卡片：删除课程/清除异动等高风险操作强制弹窗确认，也可一键开启「所有修改操作均需确认」。
@@ -60,11 +60,12 @@
 GlintSchedule/
 ├── app/src/main/assets/schools/school_registry.json  # 232+ 高校教务预设与通用模板注册表
 ├── app/src/main/java/com/glintschedule/app/
-│   ├── ai/          # AiMcpPrefs、GlintToolEngine（18 项统一工具）、o/ 与 a/ API 客户端、图片压缩
+│   ├── ai/          # AiMcpPrefs、GlintToolEngine（25 项工具）、AiContextCompactor、o/ 与 a/ API 客户端、图片压缩
+│   ├── control/     # SensitiveAppGuard、DeviceScreenshotReader、DeviceControlBridge、GlintAccessibilityService、ScreenControlOverlay
 │   ├── data/        # Room 数据库 (v2)、Repository、ThemePrefs（系统风格/动效/预判返回/壁纸）
 │   ├── engine/      # ScheduleCalculator、AlarmManager、AutomationExecutor、DynamicIslandAdapter
 │   ├── importer/    # 学校注册表、WakeUp/ICS/JSON/AISchedule/AI 文本解析器
-│   ├── mcp/         # McpSecurityGuard、McpLanServer、McpServerService（局域网安全 MCP 服务）
+│   ├── mcp/         # McpSecurityGuard、McpApprovalManager、McpLanServer、McpServerService（双栈 IPv4/IPv6 安全 MCP 服务）
 │   ├── model/       # 自动化规则、雹联动枚举、常用校园软件预设
 │   ├── receiver/    # 闹钟/系统开机/快捷回复广播接收器
 │   ├── ui/          # 纯 Compose UI（GlintIcons / GlintCalendarDialog / GlintTimePickerDialog / LiquidGlassDock）
