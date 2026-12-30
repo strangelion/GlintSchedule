@@ -517,25 +517,51 @@ object GlintToolSchemas {
         ),
         GlintToolSpec(
             name = "save_memory",
-            description = "将用户的长期偏好或背景信息保存到本机 AI 记忆库（上限 30 条，每条不超过 120 字），后续对话会自动携带。",
+            description = "将用户的长期偏好或背景信息保存到本机 AI 记忆库（上限 30 条，每条不超过 120 字）。默认不常驻，按需读取；仅极核心的偏好才设 pinned=true。",
             isWrite = true,
             isDestructive = false,
             parametersSchema = objectSchema(
                 properties = mapOf(
-                    "content" to strProp("要记住的内容，如：我是大二光电专业，周三下午不想排课，喜欢莫兰迪配色")
+                    "content" to strProp("要记住的内容，如：我是大二光电专业，周三下午不想排课"),
+                    "tags" to buildJsonObject {
+                        put("type", "array")
+                        put("description", "可选主题标签（最多 3 个），如 [\"排课\", \"外观\", \"提醒\"]")
+                        put("items", buildJsonObject { put("type", "string") })
+                    },
+                    "pinned" to boolProp("是否设为常驻核心记忆（最多注入前 3 条，默认 false）")
                 ),
                 required = listOf("content")
             )
         ),
         GlintToolSpec(
             name = "manage_memory",
-            description = "查看、删除单条或清空本机 AI 长期记忆。",
+            description = "按需检索与自主整理本机 AI 记忆：支持按关键词/标签 recall 读取、update 更新、delete 删除单条或批量、compact 将多条旧记忆合并压缩为一条、clear_all 清空。",
             isWrite = true,
             isDestructive = false,
             parametersSchema = objectSchema(
                 properties = mapOf(
-                    "action" to enumStrProp(listOf("list", "delete", "clear_all"), "操作类型"),
-                    "memoryId" to strProp("delete 时必填的记忆 ID")
+                    "action" to enumStrProp(listOf("recall", "list", "update", "delete", "compact", "clear_all"), "操作类型"),
+                    "query" to strProp("recall 时可选关键词筛选"),
+                    "tag" to strProp("recall 时可选标签筛选"),
+                    "memoryId" to strProp("update/delete 单条时的记忆 ID"),
+                    "memoryIds" to buildJsonObject {
+                        put("type", "array")
+                        put("description", "delete 批量删除时的记忆 ID 列表")
+                        put("items", buildJsonObject { put("type", "string") })
+                    },
+                    "content" to strProp("update 时的新内容"),
+                    "replaceIds" to buildJsonObject {
+                        put("type", "array")
+                        put("description", "compact 合并压缩时被替换的旧记忆 ID 列表（至少 2 条）")
+                        put("items", buildJsonObject { put("type", "string") })
+                    },
+                    "mergedContent" to strProp("compact 合并后的精炼新记忆（≤120 字）"),
+                    "tags" to buildJsonObject {
+                        put("type", "array")
+                        put("description", "update/compact 时的主题标签（最多 3 个）")
+                        put("items", buildJsonObject { put("type", "string") })
+                    },
+                    "pinned" to boolProp("update/compact 时是否设为置顶核心记忆")
                 ),
                 required = listOf("action")
             )
@@ -544,8 +570,9 @@ object GlintToolSchemas {
 
     fun specByName(name: String): GlintToolSpec? = allSpecs.firstOrNull { it.name == name }
 
-    fun toOpenAiToolsJson(): JsonArray = buildJsonArray {
+    fun toOpenAiToolsJson(readOnlyOnly: Boolean = false): JsonArray = buildJsonArray {
         for (spec in allSpecs) {
+            if (readOnlyOnly && spec.isWrite && spec.name != "manage_memory") continue
             add(buildJsonObject {
                 put("type", "function")
                 put("function", buildJsonObject {
@@ -557,8 +584,9 @@ object GlintToolSchemas {
         }
     }
 
-    fun toAnthropicToolsJson(): JsonArray = buildJsonArray {
+    fun toAnthropicToolsJson(readOnlyOnly: Boolean = false): JsonArray = buildJsonArray {
         for (spec in allSpecs) {
+            if (readOnlyOnly && spec.isWrite && spec.name != "manage_memory") continue
             add(buildJsonObject {
                 put("name", spec.name)
                 put("description", spec.description)
@@ -661,7 +689,9 @@ class GlintToolEngine(
         val spec = GlintToolSchemas.specByName(toolName)
             ?: return errorResult("未知工具：$toolName")
 
-        if (caller == ToolCaller.LAN_MCP) {
+        val isMemoryRead = toolName == "manage_memory" &&
+            args.str("action")?.lowercase() in setOf("recall", "list")
+        if (caller == ToolCaller.LAN_MCP && !isMemoryRead) {
             if (spec.isWrite && !mcpAllowWrite) {
                 return errorResult("当前局域网 MCP 处于只读模式，已拒绝写入操作 $toolName")
             }
@@ -1571,42 +1601,72 @@ class GlintToolEngine(
     private fun saveMemory(args: JsonObject): ToolExecResult {
         val content = GlintToolSchemas.sanitizeText(args.str("content"), AiMcpPrefs.MAX_MEMORY_LENGTH)
         if (content.isEmpty()) return errorResult("记忆内容不能为空")
-        val saved = AiMcpPrefs.addMemory(context, content)
+        val tags = (args["tags"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content }.orEmpty()
+        val pinned = args.bool("pinned") ?: false
+        val saved = AiMcpPrefs.addMemory(context, content, tags = tags, pinned = pinned)
             ?: return errorResult("记忆保存失败")
         return ToolExecResult(
             true,
-            "已记住：$content",
-            buildJsonObject {
-                put("id", saved.id)
-                put("content", saved.content)
-                put("totalCount", AiMcpPrefs.aiMemories.value.size)
-            }
+            "已记住：${saved.content}${if (saved.pinned) "（置顶）" else ""}",
+            memoryToJson(saved)
         )
     }
 
     private fun manageMemory(args: JsonObject, caller: ToolCaller): ToolExecResult {
         return when (args.str("action")?.lowercase()) {
-            "list" -> {
-                val items = AiMcpPrefs.aiMemories.value
+            "recall", "list" -> {
+                val query = args.str("query")
+                val tag = args.str("tag")
+                val items = AiMcpPrefs.recallMemories(query = query, tag = tag)
                 ToolExecResult(
                     true,
-                    "共 ${items.size} 条本机记忆",
-                    buildJsonArray {
-                        items.forEach { m ->
-                            add(buildJsonObject {
-                                put("id", m.id)
-                                put("content", m.content)
-                            })
-                        }
-                    }
+                    "检索到 ${items.size} 条本机记忆",
+                    buildJsonArray { items.forEach { add(memoryToJson(it)) } }
                 )
             }
-            "delete" -> {
+            "update" -> {
                 val id = args.str("memoryId").orEmpty()
-                if (id.isEmpty()) return errorResult("缺少 memoryId")
-                val ok = AiMcpPrefs.deleteMemory(context, id)
-                if (ok) ToolExecResult(true, "已删除记忆 $id", buildJsonObject { put("deletedId", id) })
-                else errorResult("未找到记忆 $id")
+                if (id.isEmpty()) return errorResult("update 需要 memoryId")
+                val tags = (args["tags"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content }
+                val updated = AiMcpPrefs.updateMemory(
+                    context = context,
+                    id = id,
+                    content = args.str("content"),
+                    tags = tags,
+                    pinned = args.bool("pinned")
+                ) ?: return errorResult("未找到记忆 $id")
+                ToolExecResult(true, "已更新记忆：${updated.content}", memoryToJson(updated))
+            }
+            "delete" -> {
+                val singleId = args.str("memoryId")?.takeIf { it.isNotBlank() }
+                val batchIds = (args["memoryIds"] as? JsonArray)
+                    ?.mapNotNull { (it as? JsonPrimitive)?.content }
+                    .orEmpty()
+                val allIds = (listOfNotNull(singleId) + batchIds).distinct()
+                if (allIds.isEmpty()) return errorResult("请提供 memoryId 或 memoryIds")
+                val removed = AiMcpPrefs.deleteMemories(context, allIds)
+                if (removed > 0) ToolExecResult(true, "已删除 $removed 条记忆", buildJsonObject { put("removedCount", removed) })
+                else errorResult("未找到匹配的记忆 ID")
+            }
+            "compact" -> {
+                val replaceIds = (args["replaceIds"] as? JsonArray)
+                    ?.mapNotNull { (it as? JsonPrimitive)?.content }
+                    .orEmpty()
+                val mergedContent = args.str("mergedContent").orEmpty()
+                if (replaceIds.size < 2) return errorResult("compact 需要至少 2 条 replaceIds")
+                val tags = (args["tags"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content }.orEmpty()
+                val merged = AiMcpPrefs.compactMemories(
+                    context = context,
+                    replaceIds = replaceIds,
+                    mergedContent = mergedContent,
+                    tags = tags,
+                    pinned = args.bool("pinned")
+                ) ?: return errorResult("记忆合并失败，请检查 replaceIds 与 mergedContent")
+                ToolExecResult(
+                    true,
+                    "已合并压缩 ${replaceIds.size} 条记忆 → ${merged.content}",
+                    memoryToJson(merged)
+                )
             }
             "clear_all" -> {
                 if (caller == ToolCaller.LAN_MCP) {
@@ -1615,8 +1675,15 @@ class GlintToolEngine(
                 AiMcpPrefs.clearAllMemories(context)
                 ToolExecResult(true, "已清空全部本机记忆", buildJsonObject { put("cleared", true) })
             }
-            else -> errorResult("不支持的 action，请使用 list / delete / clear_all")
+            else -> errorResult("不支持的 action，请使用 recall / list / update / delete / compact / clear_all")
         }
+    }
+
+    private fun memoryToJson(m: AiMemoryItem): JsonObject = buildJsonObject {
+        put("id", m.id)
+        put("content", m.content)
+        put("pinned", m.pinned)
+        put("tags", buildJsonArray { m.tags.forEach { add(JsonPrimitive(it)) } })
     }
 
     private fun errorResult(msg: String) = ToolExecResult(

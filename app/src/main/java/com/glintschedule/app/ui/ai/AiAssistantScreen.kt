@@ -63,9 +63,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.glintschedule.app.ai.AiChatSession
 import com.glintschedule.app.ai.AiMcpPrefs
 import com.glintschedule.app.ai.AiMemoryItem
 import com.glintschedule.app.ai.AiProviderType
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import com.glintschedule.app.ui.automation.SwitchRow
 import com.glintschedule.app.ui.theme.GlintIcons
 import com.glintschedule.app.ui.theme.LocalPureColors
@@ -91,11 +95,15 @@ fun AiAssistantScreen(
     val cachedModels by AiMcpPrefs.cachedModels.collectAsState()
     val confirmAllWrites by AiMcpPrefs.confirmAllWrites.collectAsState()
     val autoCompact by AiMcpPrefs.aiAutoCompact.collectAsState()
+    val memoryOnDemand by AiMcpPrefs.aiMemoryOnDemand.collectAsState()
+    val customInstructions by AiMcpPrefs.aiCustomInstructions.collectAsState()
+    val sessions by AiMcpPrefs.aiSessions.collectAsState()
     val memories by AiMcpPrefs.aiMemories.collectAsState()
 
     var showConfig by remember { mutableStateOf(apiKey.isBlank()) }
     var showKeyPlain by remember { mutableStateOf(false) }
     var showMemoryDialog by remember { mutableStateOf(false) }
+    var showSessionsDialog by remember { mutableStateOf(false) }
     var showClearDialog by remember { mutableStateOf(false) }
     var modelSearch by remember { mutableStateOf("") }
     var inputText by remember { mutableStateOf("") }
@@ -153,12 +161,13 @@ fun AiAssistantScreen(
             }
         )
 
-        // Compact status bar with quick Memory & Compress actions
+        // Compact Agent Harness toolbar: Sessions, Plan Mode, Memory, Compact
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
                 .padding(horizontal = 14.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
@@ -166,8 +175,38 @@ fun AiAssistantScreen(
                     .clip(RoundedCornerShape(10.dp))
                     .background(colors.card)
                     .border(0.7.dp, colors.border, RoundedCornerShape(10.dp))
+                    .clickable { showSessionsDialog = true }
+                    .padding(horizontal = 9.dp, vertical = 5.dp)
+            ) {
+                Text(
+                    "会话 (${sessions.size})",
+                    fontSize = 11.5.sp,
+                    color = colors.textPrimary,
+                    fontWeight = FontWeight.Medium
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(if (ui.planModeOnly) colors.accentSoft else colors.card)
+                    .border(0.7.dp, if (ui.planModeOnly) colors.accent else colors.border, RoundedCornerShape(10.dp))
+                    .clickable { vm.togglePlanMode() }
+                    .padding(horizontal = 9.dp, vertical = 5.dp)
+            ) {
+                Text(
+                    if (ui.planModeOnly) "规划模式·开" else "规划模式",
+                    fontSize = 11.5.sp,
+                    color = if (ui.planModeOnly) colors.accent else colors.textSecondary,
+                    fontWeight = FontWeight.Medium
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(colors.card)
+                    .border(0.7.dp, colors.border, RoundedCornerShape(10.dp))
                     .clickable { showMemoryDialog = true }
-                    .padding(horizontal = 10.dp, vertical = 5.dp)
+                    .padding(horizontal = 9.dp, vertical = 5.dp)
             ) {
                 Text(
                     "记忆 (${memories.size})",
@@ -182,22 +221,15 @@ fun AiAssistantScreen(
                     .background(if (ui.hasSummary) colors.accentSoft else colors.card)
                     .border(0.7.dp, if (ui.hasSummary) colors.accent.copy(alpha = 0.4f) else colors.border, RoundedCornerShape(10.dp))
                     .clickable(enabled = !ui.compacting && !ui.loading && ui.messages.size >= 4) { vm.compactNow() }
-                    .padding(horizontal = 10.dp, vertical = 5.dp)
+                    .padding(horizontal = 9.dp, vertical = 5.dp)
             ) {
                 Text(
-                    if (ui.compacting) "压缩中..." else if (ui.hasSummary) "已压缩 · 再压缩" else "压缩上下文",
+                    if (ui.compacting) "压缩中..." else if (ui.hasSummary) "已压缩" else "压缩",
                     fontSize = 11.5.sp,
                     color = if (ui.hasSummary) colors.accent else colors.textSecondary,
                     fontWeight = FontWeight.Medium
                 )
             }
-            Spacer(Modifier.weight(1f))
-            Text(
-                if (showConfig) "收起配置" else "配置/测连",
-                fontSize = 11.5.sp,
-                color = colors.accent,
-                modifier = Modifier.clickable { showConfig = !showConfig }.padding(4.dp)
-            )
         }
 
         AnimatedVisibility(visible = showConfig) {
@@ -374,6 +406,13 @@ fun AiAssistantScreen(
                     }
 
                     SwitchRow(
+                        title = "记忆按需读取（省 Token）",
+                        subtitle = "开启时仅常驻置顶核心项与标签索引，其余由 AI 按需检索与自主合并压缩；关闭则全量注入",
+                        checked = memoryOnDemand,
+                        onCheckedChange = { AiMcpPrefs.setAiMemoryOnDemand(context, it) }
+                    )
+
+                    SwitchRow(
                         title = "长对话自动压缩上下文",
                         subtitle = "自动剥离旧截图 Base64，超长对话滚动生成摘要，防止 Token 暴涨",
                         checked = autoCompact,
@@ -385,6 +424,17 @@ fun AiAssistantScreen(
                         subtitle = "关闭时仅删除/清除异动等高风险操作弹出确认卡片",
                         checked = confirmAllWrites,
                         onCheckedChange = { AiMcpPrefs.setConfirmAllWrites(context, it) }
+                    )
+
+                    OutlinedTextField(
+                        value = customInstructions,
+                        onValueChange = { AiMcpPrefs.setAiCustomInstructions(context, it) },
+                        label = { Text("自定义 Agent 规则（类似 AGENTS.md）", fontSize = 12.sp) },
+                        placeholder = { Text("如：回答尽量简短；排课优先避开早八", fontSize = 11.5.sp) },
+                        maxLines = 4,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = aiFieldColors(colors)
                     )
                 }
             }
@@ -494,6 +544,44 @@ fun AiAssistantScreen(
                 }
             }
 
+            // Slash command quick-complete bar when typing "/"
+            if (inputText.startsWith("/")) {
+                val cmds = listOf(
+                    "/new" to "新对话",
+                    "/plan" to "规划模式",
+                    "/compact" to "压缩",
+                    "/memory" to "记忆",
+                    "/today" to "今日课表",
+                    "/css" to "样式表",
+                    "/clear" to "清除"
+                ).filter { it.first.startsWith(inputText.trim(), ignoreCase = true) || inputText.trim() == "/" }
+                if (cmds.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        cmds.forEach { (cmd, label) ->
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(9.dp))
+                                    .background(colors.accentSoft)
+                                    .clickable {
+                                        inputText = ""
+                                        when (cmd) {
+                                            "/memory" -> showMemoryDialog = true
+                                            "/clear" -> showClearDialog = true
+                                            else -> vm.handleUserInput(cmd)
+                                        }
+                                    }
+                                    .padding(horizontal = 9.dp, vertical = 4.dp)
+                            ) {
+                                Text("$cmd · $label", fontSize = 11.sp, color = colors.accent, fontWeight = FontWeight.Medium)
+                            }
+                        }
+                    }
+                }
+            }
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.Bottom,
@@ -517,7 +605,7 @@ fun AiAssistantScreen(
                 OutlinedTextField(
                     value = inputText,
                     onValueChange = { inputText = it },
-                    placeholder = { Text("发指令、聊天或上传截图…", fontSize = 13.sp, color = colors.textMuted) },
+                    placeholder = { Text("发指令、输 / 看快捷命令或传截图…", fontSize = 13.sp, color = colors.textMuted) },
                     maxLines = 4,
                     shape = RoundedCornerShape(16.dp),
                     modifier = Modifier.weight(1f),
@@ -534,12 +622,25 @@ fun AiAssistantScreen(
                             if (isBusy) {
                                 vm.cancelActive()
                             } else {
-                                if (apiKey.isBlank()) {
-                                    showConfig = true
-                                } else {
-                                    val toSend = inputText
-                                    inputText = ""
-                                    vm.sendMessage(toSend)
+                                val trimmed = inputText.trim()
+                                when {
+                                    trimmed.equals("/memory", ignoreCase = true) -> {
+                                        inputText = ""; showMemoryDialog = true
+                                    }
+                                    trimmed.equals("/clear", ignoreCase = true) -> {
+                                        inputText = ""; showClearDialog = true
+                                    }
+                                    trimmed.equals("/new", ignoreCase = true) ||
+                                        trimmed.equals("/plan", ignoreCase = true) ||
+                                        trimmed.equals("/compact", ignoreCase = true) -> {
+                                        inputText = ""; vm.handleUserInput(trimmed)
+                                    }
+                                    apiKey.isBlank() -> showConfig = true
+                                    else -> {
+                                        val toSend = inputText
+                                        inputText = ""
+                                        vm.handleUserInput(toSend)
+                                    }
                                 }
                             }
                         },
@@ -560,9 +661,21 @@ fun AiAssistantScreen(
         MemoryManagerDialog(
             memories = memories,
             onAdd = { AiMcpPrefs.addMemory(context, it) },
+            onTogglePin = { m -> AiMcpPrefs.updateMemory(context, m.id, pinned = !m.pinned) },
             onDelete = { AiMcpPrefs.deleteMemory(context, it) },
             onClearAll = { vm.clearAllMemories() },
             onDismiss = { showMemoryDialog = false }
+        )
+    }
+
+    if (showSessionsDialog) {
+        SessionListDialog(
+            sessions = sessions,
+            currentSessionId = ui.sessionId,
+            onNew = { vm.newSession(); showSessionsDialog = false },
+            onSelect = { id -> vm.switchSession(id); showSessionsDialog = false },
+            onDelete = { id -> vm.deleteSession(id) },
+            onDismiss = { showSessionsDialog = false }
         )
     }
 
@@ -589,6 +702,14 @@ fun AiAssistantScreen(
                     ) { Text("仅清空当前对话与摘要", fontSize = 13.sp, color = colors.textPrimary) }
                     OutlinedButton(
                         onClick = {
+                            vm.clearAllSessions()
+                            showClearDialog = false
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp)
+                    ) { Text("清空全部历史会话（${sessions.size} 个）", fontSize = 13.sp, color = colors.textPrimary) }
+                    OutlinedButton(
+                        onClick = {
                             vm.clearAllMemories()
                             showClearDialog = false
                         },
@@ -602,7 +723,7 @@ fun AiAssistantScreen(
                         },
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp)
-                    ) { Text("全部重置（对话 + 记忆）", fontSize = 13.sp, color = colors.danger) }
+                    ) { Text("全部重置（会话 + 记忆）", fontSize = 13.sp, color = colors.danger) }
                 }
             },
             confirmButton = {
@@ -630,6 +751,7 @@ private fun PresetChip(label: String, onClick: () -> Unit) {
 private fun MemoryManagerDialog(
     memories: List<AiMemoryItem>,
     onAdd: (String) -> Unit,
+    onTogglePin: (AiMemoryItem) -> Unit,
     onDelete: (String) -> Unit,
     onClearAll: () -> Unit,
     onDismiss: () -> Unit
@@ -660,7 +782,7 @@ private fun MemoryManagerDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    "记忆仅保存在本机，后续每次对话自动注入。切勿存放密码或 API Key。",
+                    "置顶项（最多 3 条）常驻提示词，其余默认由 AI 按需检索、自主合并压缩或删除。切勿存放密钥。",
                     fontSize = 11.5.sp,
                     color = colors.textSecondary
                 )
@@ -689,7 +811,7 @@ private fun MemoryManagerDialog(
                     Text("暂无记忆。你可以手动添加，或在聊天里说「记住我……」。", fontSize = 12.sp, color = colors.textMuted)
                 } else {
                     Column(
-                        modifier = Modifier.heightIn(max = 220.dp).verticalScroll(rememberScrollState()),
+                        modifier = Modifier.heightIn(max = 240.dp).verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         memories.forEach { m ->
@@ -697,11 +819,27 @@ private fun MemoryManagerDialog(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(10.dp))
-                                    .background(colors.cardSubtle)
+                                    .background(if (m.pinned) colors.accentSoft else colors.cardSubtle)
                                     .padding(horizontal = 10.dp, vertical = 7.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                Text(m.content, fontSize = 12.sp, color = colors.textPrimary, modifier = Modifier.weight(1f))
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(m.content, fontSize = 12.sp, color = colors.textPrimary)
+                                    if (m.tags.isNotEmpty() || m.pinned) {
+                                        val meta = buildList {
+                                            if (m.pinned) add("置顶")
+                                            m.tags.forEach { add("#$it") }
+                                        }.joinToString(" · ")
+                                        Text(meta, fontSize = 10.sp, color = colors.accent)
+                                    }
+                                }
+                                Text(
+                                    if (m.pinned) "取消" else "置顶",
+                                    fontSize = 10.5.sp,
+                                    color = colors.accent,
+                                    modifier = Modifier.clickable { onTogglePin(m) }.padding(horizontal = 4.dp, vertical = 2.dp)
+                                )
                                 Icon(
                                     GlintIcons.Close,
                                     contentDescription = "删除记忆",
@@ -835,7 +973,8 @@ private fun AiBubbleView(bubble: AiChatBubble) {
             }
         }
 
-        if (bubble.text.isNotBlank() || bubble.imageBytes != null) {
+        if (bubble.text.isNotBlank() || bubble.imageBytes != null || !bubble.reasoning.isNullOrBlank()) {
+            var showReasoning by remember(bubble.id) { mutableStateOf(false) }
             val bg = when {
                 bubble.isUser -> colors.accent
                 bubble.isError -> colors.dangerSoft
@@ -872,8 +1011,38 @@ private fun AiBubbleView(bubble: AiChatBubble) {
                         )
                     }
                 }
+                if (!bubble.reasoning.isNullOrBlank()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(colors.cardSubtle)
+                            .clickable { showReasoning = !showReasoning }
+                            .padding(horizontal = 9.dp, vertical = 6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            if (showReasoning) "思考过程 ▴" else "思考过程 ▾",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.textSecondary
+                        )
+                        if (showReasoning) {
+                            Text(
+                                bubble.reasoning,
+                                fontSize = 11.5.sp,
+                                lineHeight = 16.sp,
+                                color = colors.textSecondary
+                            )
+                        }
+                    }
+                }
                 if (bubble.text.isNotBlank()) {
-                    Text(bubble.text, color = fg, fontSize = 13.sp, lineHeight = 19.sp)
+                    if (!bubble.isUser && !bubble.isError) {
+                        GlintMarkdownText(markdown = bubble.text, textColor = fg)
+                    } else {
+                        Text(bubble.text, color = fg, fontSize = 13.sp, lineHeight = 19.sp)
+                    }
                 }
             }
         }
@@ -935,6 +1104,88 @@ private fun ConfirmToolCard(
             }
         }
     }
+}
+
+@Composable
+private fun SessionListDialog(
+    sessions: List<AiChatSession>,
+    currentSessionId: String,
+    onNew: () -> Unit,
+    onSelect: (String) -> Unit,
+    onDelete: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val colors = LocalPureColors.current
+    val fmt = remember { SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = colors.card,
+        shape = RoundedCornerShape(22.dp),
+        title = {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("历史会话 (${sessions.size}/10)", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary)
+                Text(
+                    "+ 新建",
+                    fontSize = 12.5.sp,
+                    color = colors.accent,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.clickable { onNew() }.padding(4.dp)
+                )
+            }
+        },
+        text = {
+            if (sessions.isEmpty()) {
+                Text("暂无已保存会话，发送第一条消息后会自动保存。", fontSize = 12.sp, color = colors.textSecondary)
+            } else {
+                Column(
+                    modifier = Modifier.heightIn(max = 280.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    sessions.forEach { s ->
+                        val active = s.id == currentSessionId
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (active) colors.accentSoft else colors.cardSubtle)
+                                .clickable { onSelect(s.id) }
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    s.title,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (active) colors.accent else colors.textPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    "${fmt.format(Date(s.updatedAtMs))} · ${s.bubbles.size} 条消息",
+                                    fontSize = 10.5.sp,
+                                    color = colors.textMuted
+                                )
+                            }
+                            Icon(
+                                GlintIcons.Close,
+                                contentDescription = "删除会话",
+                                tint = colors.textMuted,
+                                modifier = Modifier.size(16.dp).clickable { onDelete(s.id) }
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("关闭", color = colors.accent) }
+        }
+    )
 }
 
 @Composable

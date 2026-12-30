@@ -37,8 +37,21 @@ class GlintToolEngineSchemaTest {
         assertTrue(deleteMcp["description"]!!.jsonPrimitive.content.contains("禁止远程删除"))
         assertEquals(true, deleteMcp["annotations"]!!.jsonObject["destructiveHint"]!!.jsonPrimitive.boolean)
 
-        assertNotNull(GlintToolSchemas.specByName("save_memory"))
-        assertNotNull(GlintToolSchemas.specByName("manage_memory"))
+        val saveMem = GlintToolSchemas.specByName("save_memory")!!
+        val saveKeys = saveMem.parametersSchema["properties"]!!.jsonObject.keys
+        assertTrue(saveKeys.contains("tags"))
+        assertTrue(saveKeys.contains("pinned"))
+
+        val manageMem = GlintToolSchemas.specByName("manage_memory")!!
+        val manageKeys = manageMem.parametersSchema["properties"]!!.jsonObject.keys
+        assertTrue(manageKeys.contains("query"))
+        assertTrue(manageKeys.contains("tag"))
+        assertTrue(manageKeys.contains("replaceIds"))
+        assertTrue(manageKeys.contains("mergedContent"))
+        val actions = manageMem.parametersSchema["properties"]!!.jsonObject["action"]!!.jsonObject["enum"]!!.toString()
+        listOf("recall", "update", "delete", "compact", "clear_all").forEach {
+            assertTrue("Missing action $it", actions.contains(it))
+        }
     }
 
     @Test
@@ -70,5 +83,14 @@ class GlintToolEngineSchemaTest {
         assertTrue(updateKeys.contains("resetThemeCss"))
         assertTrue(updateKeys.none { it.contains("key", true) || it.contains("token", true) || it.contains("secret", true) })
         assertTrue(getSettings.description.lowercase().contains("不含"))
+
+        // Plan / read-only tool filter excludes mutating course/settings tools while keeping read + memory recall
+        val roTools = GlintToolSchemas.toOpenAiToolsJson(readOnlyOnly = true)
+        assertEquals(7, roTools.size)
+        val roNames = roTools.map { it.jsonObject["function"]!!.jsonObject["name"]!!.jsonPrimitive.content }.toSet()
+        assertTrue(roNames.contains("list_courses"))
+        assertTrue(roNames.contains("manage_memory"))
+        assertTrue(!roNames.contains("upsert_course"))
+        assertTrue(!roNames.contains("delete_courses"))
     }
 }
