@@ -457,7 +457,7 @@ object ScheduleCalculator {
         return events.sortedBy { it.triggerAtMillis }.take(maxEvents)
     }
 
-    private fun inferSectionsForMinutes(
+    internal fun inferSectionsForMinutes(
         sectionTimes: List<SectionTimeEntity>,
         startMin: Int,
         endMin: Int

@@ -38,11 +38,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.glintschedule.app.BuildConfig
+import com.glintschedule.app.ai.AiMcpPrefs
 import com.glintschedule.app.data.prefs.LiquidGlassStyle
 import com.glintschedule.app.data.prefs.SystemUiStyle
 import com.glintschedule.app.data.prefs.ThemePrefs
 import com.glintschedule.app.data.prefs.WindowEffectMode
 import com.glintschedule.app.engine.DynamicIslandAdapter
+import com.glintschedule.app.mcp.McpServerRuntime
 import com.glintschedule.app.ui.schedule.AppUiState
 import com.glintschedule.app.ui.theme.GlintIcons
 import com.glintschedule.app.ui.theme.LocalPureColors
@@ -61,6 +63,8 @@ fun SettingsScreen(
     onOpenIsland: () -> Unit,
     onOpenImportBackup: () -> Unit,
     onOpenSemesterManage: () -> Unit,
+    onOpenAiAssistant: () -> Unit,
+    onOpenMcpServer: () -> Unit,
     onOpenPermissionDoctor: () -> Unit
 ) {
     val context = LocalContext.current
@@ -74,6 +78,19 @@ fun SettingsScreen(
     val autoHideDock by ThemePrefs.autoHideDock.collectAsState()
     val wallpaperPath by ThemePrefs.wallpaperPath.collectAsState()
     val islandMode by ThemePrefs.islandMode.collectAsState()
+    val aiProvider by AiMcpPrefs.providerType.collectAsState()
+    val aiModel by AiMcpPrefs.modelId.collectAsState()
+    val aiKey by AiMcpPrefs.apiKey.collectAsState()
+    val mcpRuntime by McpServerRuntime.state.collectAsState()
+    val mcpAllowWrite by AiMcpPrefs.mcpAllowWrite.collectAsState()
+
+    val aiSummary = if (aiKey.isBlank()) "支持 o/ 与 a/ API · 截图识图 · 全控课程与设置"
+    else "${aiProvider.code}$aiModel · 已就绪"
+    val mcpSummary = if (mcpRuntime.running) {
+        "运行中 (:${mcpRuntime.port}) · ${if (mcpAllowWrite) "读写" else "只读"}"
+    } else {
+        "已停止 · 局域网安全连接（默认只读）"
+    }
 
     var checkingUpdate by remember { mutableStateOf(false) }
     var updateResult by remember { mutableStateOf<UpdateCheckResult?>(null) }
@@ -142,6 +159,23 @@ fun SettingsScreen(
                     title = "学期与排课管理",
                     subtitle = "开学日期 · 作息时间 · 调课调休 · 批量与清空",
                     onClick = onOpenSemesterManage
+                )
+            }
+
+            PureSectionTitle("AI 与局域网 MCP")
+            PureCard {
+                SettingsRow(
+                    icon = GlintIcons.Sparkles,
+                    title = "AI 课表助手",
+                    subtitle = aiSummary,
+                    onClick = onOpenAiAssistant
+                )
+                SettingsDivider()
+                SettingsRow(
+                    icon = GlintIcons.Server,
+                    title = "局域网 MCP 服务",
+                    subtitle = mcpSummary,
+                    onClick = onOpenMcpServer
                 )
             }
 

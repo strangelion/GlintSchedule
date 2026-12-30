@@ -1,0 +1,68 @@
+package com.glintschedule.app.ai
+
+import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class GlintToolEngineSchemaTest {
+
+    @Test
+    fun `exposes 18 unique valid tools across openai anthropic and mcp schemas`() {
+        val specs = GlintToolSchemas.allSpecs
+        assertEquals(18, specs.size)
+        assertEquals(specs.size, specs.map { it.name }.toSet().size)
+
+        val openAiTools = GlintToolSchemas.toOpenAiToolsJson()
+        val anthropicTools = GlintToolSchemas.toAnthropicToolsJson()
+        val mcpReadOnly = GlintToolSchemas.toMcpToolsJson(allowWrite = false, allowDelete = false)
+
+        assertEquals(18, openAiTools.size)
+        assertEquals(18, anthropicTools.size)
+        assertEquals(18, mcpReadOnly.size)
+
+        val upsertMcp = mcpReadOnly.first {
+            it.jsonObject["name"]!!.jsonPrimitive.content == "upsert_course"
+        }.jsonObject
+        assertTrue(upsertMcp["description"]!!.jsonPrimitive.content.contains("只读"))
+        assertEquals(false, upsertMcp["annotations"]!!.jsonObject["readOnlyHint"]!!.jsonPrimitive.boolean)
+
+        val deleteMcp = mcpReadOnly.first {
+            it.jsonObject["name"]!!.jsonPrimitive.content == "delete_courses"
+        }.jsonObject
+        assertTrue(deleteMcp["description"]!!.jsonPrimitive.content.contains("禁止远程删除"))
+        assertEquals(true, deleteMcp["annotations"]!!.jsonObject["destructiveHint"]!!.jsonPrimitive.boolean)
+    }
+
+    @Test
+    fun `sanitizes text dates times and hex colors strictly`() {
+        assertEquals("高等数学", GlintToolSchemas.sanitizeText("  高等数学\u0000\n\t  "))
+        assertEquals("abcde", GlintToolSchemas.sanitizeText("abcdefghij", maxLen = 5))
+
+        assertNotNull(GlintToolSchemas.parseLocalDate("2026-10-01"))
+        assertNull(GlintToolSchemas.parseLocalDate("2026/10/01"))
+
+        assertEquals(8 * 60 + 20, GlintToolSchemas.parseTimeMinutes("08:20"))
+        assertEquals("08:20", GlintToolSchemas.formatMinutes(8 * 60 + 20))
+        assertNull(GlintToolSchemas.parseTimeMinutes("25:00"))
+        assertNull(GlintToolSchemas.parseTimeMinutes("08:60"))
+
+        assertEquals("#1D63ED", GlintToolSchemas.normalizeColorHex("#1d63ed"))
+        assertEquals("#FFFFFF", GlintToolSchemas.normalizeColorHex("#fff"))
+        assertNull(GlintToolSchemas.normalizeColorHex("javascript:alert(1)"))
+    }
+
+    @Test
+    fun `settings schema never contains api key or mcp token fields`() {
+        val getSettings = GlintToolSchemas.specByName("get_app_settings")!!
+        val updateSettings = GlintToolSchemas.specByName("update_app_settings")!!
+        val updateKeys = updateSettings.parametersSchema["properties"]!!.jsonObject.keys
+        val readDesc = getSettings.description.lowercase()
+        assertTrue(updateKeys.none { it.contains("key", true) || it.contains("token", true) || it.contains("secret", true) })
+        assertTrue(readDesc.contains("不含"))
+    }
+}

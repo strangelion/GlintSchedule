@@ -4,7 +4,7 @@
 
 [![License: AGPL v3](https://img.shields.io/badge/License-AGPL_v3-blue.svg)](./LICENSE)
 
-- **官方包名**：`com.glintschedule.app`（当前版本 `v1.5.1`）
+- **官方包名**：`com.glintschedule.app`（当前版本 `v1.5.2`）
 - **开源协议**：GNU AGPL-3.0（禁止闭源商用套壳）
 
 ## 为什么做琉课？
@@ -35,6 +35,13 @@
   - 内置交互式 **HSV 色彩轮盘 + HEX 输入**，以及 **类 CSS `:root { --var: val; }` 样式表** 导入/导出与色板一键同步。
 - **多品牌灵动岛 / 实时活动适配**：
   - 兼容 Android 16 实况通知（`POST_PROMOTED_NOTIFICATIONS` / `ProgressStyle`）、小米 HyperOS 焦点通知、OPPO ColorOS / vivo OriginOS / 魅族 Flyme 扩展参数，无白名单时平滑回退为原生倒计时通知。
+- **内置多模态 AI 课表助手（`o/` 与 `a/` API）**：
+  - 同时兼容 **OpenAI 兼容 (`o/`)** 与 **Anthropic 兼容 (`a/`)** 接口及中转站地址，支持一键 **拉取模型列表**、手动输入模型 ID，API Key 仅保存在本机 `MODE_PRIVATE` 存储。
+  - 支持直接从相册 **上传课表/考试通知截图**（端侧自动压缩至 `≤1440px` JPEG），通过统一工具引擎（18 项工具）自然语言增删改课程、设置放假区间/调休补课、录入精确时间考试、管理待办与作业、调整全局或单课程自动化规则（含雹解冻/冻结）以及修改全部应用设置。
+  - 内置交互式安全确认卡片：删除课程/清除异动等高风险操作强制弹窗确认，也可一键开启「所有修改操作均需确认」。
+- **安全加固的局域网 MCP 服务（JSON-RPC 2.0 Streamable HTTP）**：
+  - 纯 Kotlin 轻量 HTTP 服务端，运行在用户显式启停的前台服务中（关闭时零后台监听、通知栏支持一键停止、可选空闲自动停机），可直接接入 **Cursor / Claude / Antigravity / Cherry Studio**，一键复制客户端配置 JSON。
+  - **纵深防恶意安全设计**：默认 **只读模式**（远程写入与单课删除需分级手动开启，永久禁止远程全库清空）、256-bit `SecureRandom` Bearer 密钥恒定时间校验（禁用 URL Query 传参）、严格 RFC1918 局域网 IP 白名单、`Host` 防 DNS 重绑定、`Origin` 防跨站 CSRF、暴力破解 5 次失败自动封禁 IP 15 分钟（支持 UI 查看/解封）、每 IP 滑动窗口限流（60 req/min、写入 20/min）、最大 8 并发 / 8KB Header / 256KB Body / 10s 超时防 Slowloris，并提供最近 30 条实时安全审计日志。
 - **232+ 所中国高校教务一键导入 + AI 截图转课表**：
   - **独立 `:importer` 沙盒进程**：内置 **232 所高校 + 7 套通用教务模板**（同名高校多入口合并，支持 WebVPN / 校内直连 / CAS 切换），兼容新/旧正方、强智、树维/金智（`TaskActivity`）、URP、青果与小爱 `AISchedule` 脚本。
   - **AI 截图转课表**（零联网）：复制提示词发给任意 AI 识别课表截图/PDF，粘贴 JSON 即可导入。
@@ -50,9 +57,11 @@
 GlintSchedule/
 ├── app/src/main/assets/schools/school_registry.json  # 232+ 高校教务预设与通用模板注册表
 ├── app/src/main/java/com/glintschedule/app/
+│   ├── ai/          # AiMcpPrefs、GlintToolEngine（18 项统一工具）、o/ 与 a/ API 客户端、图片压缩
 │   ├── data/        # Room 数据库 (v2)、Repository、ThemePrefs（系统风格/动效/预判返回/壁纸）
 │   ├── engine/      # ScheduleCalculator、AlarmManager、AutomationExecutor、DynamicIslandAdapter
 │   ├── importer/    # 学校注册表、WakeUp/ICS/JSON/AISchedule/AI 文本解析器
+│   ├── mcp/         # McpSecurityGuard、McpLanServer、McpServerService（局域网安全 MCP 服务）
 │   ├── model/       # 自动化规则、雹联动枚举、常用校园软件预设
 │   ├── receiver/    # 闹钟/系统开机/快捷回复广播接收器
 │   ├── ui/          # 纯 Compose UI（GlintIcons / GlintCalendarDialog / GlintTimePickerDialog / LiquidGlassDock）

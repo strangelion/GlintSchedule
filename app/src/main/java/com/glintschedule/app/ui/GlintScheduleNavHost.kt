@@ -66,10 +66,12 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.glintschedule.app.data.prefs.MotionPreset
 import com.glintschedule.app.data.prefs.ThemePrefs
+import com.glintschedule.app.ui.ai.AiAssistantScreen
 import com.glintschedule.app.ui.automation.AutomationScreen
 import com.glintschedule.app.ui.editor.BatchEditScreen
 import com.glintschedule.app.ui.editor.CourseEditorScreen
 import com.glintschedule.app.ui.importer.PortalImportActivity
+import com.glintschedule.app.ui.mcp.McpServerScreen
 import com.glintschedule.app.ui.schedule.ExceptionManagerScreen
 import com.glintschedule.app.ui.schedule.MainViewModel
 import com.glintschedule.app.ui.schedule.ScheduleScreen
@@ -359,8 +361,16 @@ fun GlintScheduleNavHost(
                             onOpenIsland = { navController.navigate("settings_island") },
                             onOpenImportBackup = { navController.navigate("settings_import") },
                             onOpenSemesterManage = { navController.navigate("settings_semester") },
+                            onOpenAiAssistant = { navController.navigate("ai_assistant") },
+                            onOpenMcpServer = { navController.navigate("mcp_server") },
                             onOpenPermissionDoctor = { navController.navigate("permissions") }
                         )
+                    }
+                    composable("ai_assistant") {
+                        AiAssistantScreen(onBack = { navController.popBackStack() })
+                    }
+                    composable("mcp_server") {
+                        McpServerScreen(onBack = { navController.popBackStack() })
                     }
                     composable("settings_appearance") {
                         AppearanceSettingsScreen(
@@ -380,6 +390,7 @@ fun GlintScheduleNavHost(
                             onOpenPortalImport = {
                                 portalLauncher.launch(Intent(context, PortalImportActivity::class.java))
                             },
+                            onOpenAiAssistant = { navController.navigate("ai_assistant") },
                             onImportAiJson = viewModel::importFromAiJson,
                             onImportJsonOrWakeUp = { importJsonLauncher.launch(arrayOf("*/*")) },
                             onImportIcs = { importIcsLauncher.launch(arrayOf("text/calendar", "*/*")) },

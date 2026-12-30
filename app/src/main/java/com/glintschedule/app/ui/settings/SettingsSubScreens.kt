@@ -773,6 +773,7 @@ fun IslandReminderSettingsScreen(
 @Composable
 fun ImportBackupSettingsScreen(
     onOpenPortalImport: () -> Unit,
+    onOpenAiAssistant: () -> Unit,
     onImportAiJson: (String, Boolean) -> Unit,
     onImportJsonOrWakeUp: () -> Unit,
     onImportIcs: () -> Unit,
@@ -803,8 +804,15 @@ fun ImportBackupSettingsScreen(
                 )
                 SettingsDivider()
                 SettingsRow(
+                    icon = GlintIcons.Sparkles,
+                    title = "内置 AI 助手（发截图直接录入）",
+                    subtitle = "支持 o/ 与 a/ 多模态 API，识别后自动写入课表与考试",
+                    onClick = onOpenAiAssistant
+                )
+                SettingsDivider()
+                SettingsRow(
                     icon = GlintIcons.Automation,
-                    title = "AI 截图转课表",
+                    title = "AI 截图转课表（免 Key 复制提示词）",
                     subtitle = "复制提示词发给任意 AI 识别课表截图，粘贴结果即可导入",
                     onClick = { showAiDialog = true }
                 )

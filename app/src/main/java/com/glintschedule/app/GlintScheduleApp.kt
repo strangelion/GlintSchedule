@@ -2,6 +2,8 @@ package com.glintschedule.app
 
 import android.app.Application
 import android.content.Context
+import com.glintschedule.app.ai.AiMcpPrefs
+import com.glintschedule.app.ai.GlintToolEngine
 import com.glintschedule.app.data.db.GlintScheduleDatabase
 import com.glintschedule.app.data.prefs.SystemSnapshotStore
 import com.glintschedule.app.data.prefs.ThemePrefs
@@ -38,6 +40,11 @@ class AppContainer(context: Context) {
         snapshotStore = snapshotStore
     )
 
+    val toolEngine: GlintToolEngine = GlintToolEngine(
+        context = context,
+        repository = repository
+    )
+
     init {
         alarmManager = ScheduleAlarmManager(
             context = context,
@@ -54,6 +61,7 @@ class GlintScheduleApp : Application() {
     override fun onCreate() {
         super.onCreate()
         ThemePrefs.init(this)
+        AiMcpPrefs.init(this)
         container = AppContainer(this)
         // Avoid triggering alarm scheduling inside the short-lived :importer process
         val processName = getProcessName()

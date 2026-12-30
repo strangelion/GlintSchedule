@@ -837,4 +837,109 @@ object GlintIcons {
             }
         }
     }
+
+    val Sparkles: ImageVector by lazy {
+        lineIcon("Sparkles") {
+            strokePath {
+                moveTo(10.5f, 3.8f)
+                quadTo(11.3f, 9.7f, 17.2f, 10.5f)
+                quadTo(11.3f, 11.3f, 10.5f, 17.2f)
+                quadTo(9.7f, 11.3f, 3.8f, 10.5f)
+                quadTo(9.7f, 9.7f, 10.5f, 3.8f)
+                close()
+                moveTo(18f, 14.5f)
+                quadTo(18.3f, 16.9f, 20.7f, 17.2f)
+                quadTo(18.3f, 17.5f, 18f, 19.9f)
+                quadTo(17.7f, 17.5f, 15.3f, 17.2f)
+                quadTo(17.7f, 16.9f, 18f, 14.5f)
+                close()
+            }
+        }
+    }
+
+    val Server: ImageVector by lazy {
+        lineIcon("Server") {
+            strokePath {
+                moveTo(5.5f, 4.5f)
+                lineTo(18.5f, 4.5f)
+                quadTo(20f, 4.5f, 20f, 6f)
+                lineTo(20f, 9.5f)
+                quadTo(20f, 11f, 18.5f, 11f)
+                lineTo(5.5f, 11f)
+                quadTo(4f, 11f, 4f, 9.5f)
+                lineTo(4f, 6f)
+                quadTo(4f, 4.5f, 5.5f, 4.5f)
+                close()
+                moveTo(5.5f, 13.5f)
+                lineTo(18.5f, 13.5f)
+                quadTo(20f, 13.5f, 20f, 15f)
+                lineTo(20f, 18.5f)
+                quadTo(20f, 20f, 18.5f, 20f)
+                lineTo(5.5f, 20f)
+                quadTo(4f, 20f, 4f, 18.5f)
+                lineTo(4f, 15f)
+                quadTo(4f, 13.5f, 5.5f, 13.5f)
+                close()
+                moveTo(11f, 7.8f)
+                lineTo(16.8f, 7.8f)
+                moveTo(11f, 16.8f)
+                lineTo(16.8f, 16.8f)
+            }
+            dot(7.8f, 7.8f, 0.9f)
+            dot(7.8f, 16.8f, 0.9f)
+        }
+    }
+
+    val Send: ImageVector by lazy {
+        lineIcon("Send") {
+            strokePath {
+                moveTo(20.2f, 4.2f)
+                lineTo(3.8f, 10.6f)
+                lineTo(10.6f, 13.4f)
+                lineTo(13.4f, 20.2f)
+                close()
+                moveTo(20.2f, 4.2f)
+                lineTo(10.6f, 13.4f)
+            }
+        }
+    }
+
+    val Key: ImageVector by lazy {
+        lineIcon("Key") {
+            strokePath {
+                moveTo(11.6f, 12.4f)
+                arcTo(3.8f, 3.8f, 0f, isMoreThanHalf = true, isPositiveArc = true, 6.2f, 7f)
+                arcTo(3.8f, 3.8f, 0f, isMoreThanHalf = true, isPositiveArc = true, 11.6f, 12.4f)
+                moveTo(11.6f, 12.4f)
+                lineTo(19.5f, 20.3f)
+                moveTo(16.5f, 17.3f)
+                lineTo(19f, 14.8f)
+                moveTo(14.3f, 15.1f)
+                lineTo(16.2f, 13.2f)
+            }
+        }
+    }
+
+    val Lock: ImageVector by lazy {
+        lineIcon("Lock") {
+            strokePath {
+                moveTo(6.5f, 11f)
+                lineTo(17.5f, 11f)
+                quadTo(19.5f, 11f, 19.5f, 13f)
+                lineTo(19.5f, 18.5f)
+                quadTo(19.5f, 20.5f, 17.5f, 20.5f)
+                lineTo(6.5f, 20.5f)
+                quadTo(4.5f, 20.5f, 4.5f, 18.5f)
+                lineTo(4.5f, 13f)
+                quadTo(4.5f, 11f, 6.5f, 11f)
+                close()
+                moveTo(8.2f, 11f)
+                lineTo(8.2f, 7.8f)
+                arcTo(3.8f, 3.8f, 0f, isMoreThanHalf = false, isPositiveArc = true, 15.8f, 7.8f)
+                lineTo(15.8f, 11f)
+                moveTo(12f, 14.8f)
+                lineTo(12f, 17f)
+            }
+        }
+    }
 }
