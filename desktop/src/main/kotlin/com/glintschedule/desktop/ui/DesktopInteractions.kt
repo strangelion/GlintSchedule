@@ -1,6 +1,7 @@
 package com.glintschedule.desktop.ui
 
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.VerticalScrollbar
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
@@ -9,12 +10,17 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.rememberScrollbarAdapter
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -79,8 +85,13 @@ fun Modifier.desktopContextTrigger(
 @Composable
 fun DesktopShortcutHelpDialog(onDismiss: () -> Unit) {
     val c = LocalDesktopColors.current
+    val scrollState = rememberScrollState()
     Dialog(onDismissRequest = onDismiss) {
-        DesktopCard(modifier = Modifier.width(500.dp), cornerRadius = 20.dp) {
+        DesktopCard(
+            modifier = Modifier.width(520.dp).heightIn(max = 580.dp),
+            cornerRadius = 20.dp,
+            backgroundColor = c.card.copy(alpha = if (c.isDark) 0.95f else 0.97f)
+        ) {
             Column(
                 modifier = Modifier.padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -102,30 +113,45 @@ fun DesktopShortcutHelpDialog(onDismiss: () -> Unit) {
                 }
                 HorizontalDivider(color = c.border.copy(alpha = 0.6f))
 
-                ShortcutSectionTitle("全局切换")
-                ShortcutRow("Ctrl + 1 ~ 5", "切换 课表 / 清单 / 同步 / AI 助手 / 设置")
-                ShortcutRow("Ctrl + ,", "打开设置")
-                ShortcutRow("Ctrl + D", "切换深色 / 浅色外观")
-                ShortcutRow("F1 / Ctrl + /", "打开或关闭本说明")
+                Box(modifier = Modifier.weight(1f, fill = false).fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .verticalScroll(scrollState)
+                            .padding(end = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(9.dp)
+                    ) {
+                        ShortcutSectionTitle("全局切换")
+                        ShortcutRow("Ctrl + 1 ~ 5", "切换 课表 / 清单 / 同步 / AI 助手 / 设置")
+                        ShortcutRow("Ctrl + ,", "打开设置")
+                        ShortcutRow("Ctrl + D", "切换深色 / 浅色外观")
+                        ShortcutRow("F1 / Ctrl + /", "打开或关闭本说明")
 
-                ShortcutSectionTitle("课表 / 清单 / 同步")
-                ShortcutRow("Alt + ← / →", "切换上一周 / 下一周")
-                ShortcutRow("Shift + 滚轮", "在课表区域横向翻周")
-                ShortcutRow("Ctrl + T", "回到本周")
-                ShortcutRow("Ctrl + N", "新建课程 / 聚焦新待办输入框")
-                ShortcutRow("Ctrl + R / F5", "在同步页拉取手机端并检查冲突")
+                        ShortcutSectionTitle("课表 / 清单 / 同步")
+                        ShortcutRow("Alt + ← / →", "切换上一周 / 下一周")
+                        ShortcutRow("Shift + 滚轮", "在课表区域横向翻周")
+                        ShortcutRow("Ctrl + T", "回到本周")
+                        ShortcutRow("Ctrl + N", "新建课程 / 聚焦新待办输入框")
+                        ShortcutRow("Ctrl + R / F5", "在同步页拉取手机端并检查冲突")
 
-                ShortcutSectionTitle("AI 助手")
-                ShortcutRow("Enter / Shift+Enter", "发送消息 / 插入换行")
-                ShortcutRow("↑ / ↓", "回溯历史输入")
-                ShortcutRow("Ctrl + Enter / Esc", "允许执行 / 拒绝当前审批操作")
-                ShortcutRow("Ctrl + M / Ctrl + K", "切换记忆抽屉 / 清空对话")
+                        ShortcutSectionTitle("AI 助手")
+                        ShortcutRow("Enter / Shift+Enter", "发送消息 / 插入换行")
+                        ShortcutRow("↑ / ↓", "回溯历史输入")
+                        ShortcutRow("Ctrl + Enter / Esc", "允许执行 / 拒绝当前审批操作")
+                        ShortcutRow("Ctrl + M / Ctrl + K", "切换记忆抽屉 / 清空对话")
 
-                ShortcutSectionTitle("鼠标手势")
-                ShortcutRow("长按或右键", "弹出课表、待办与对话的快捷菜单")
-                ShortcutRow("双击待办卡片", "快速标记完成或恢复未完成")
+                        ShortcutSectionTitle("鼠标手势")
+                        ShortcutRow("长按空白格拖动", "连续框选多节（如 2-6 节）快速建课")
+                        ShortcutRow("长按或右键", "弹出课表、待办与对话的快捷菜单")
+                        ShortcutRow("双击待办卡片", "快速标记完成或恢复未完成")
+                    }
+                    VerticalScrollbar(
+                        adapter = rememberScrollbarAdapter(scrollState),
+                        modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight()
+                    )
+                }
 
-                Spacer(Modifier.height(4.dp))
+                Spacer(Modifier.height(2.dp))
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     DesktopPrimaryButton(text = "知道了", onClick = onDismiss)
                 }

@@ -283,7 +283,7 @@ fun GlintScheduleNavHost(
                 }
             }
             AppShortcutHelper.ACTION_ADD_COURSE -> {
-                navController.navigate("editor?courseId=-1&day=-1&sec=-1") { launchSingleTop = true }
+                navController.navigate("editor?courseId=-1&day=-1&sec=-1&endSec=-1") { launchSingleTop = true }
             }
             AppShortcutHelper.ACTION_IMPORT -> {
                 portalLauncher.launch(Intent(context, PortalImportActivity::class.java))
@@ -590,11 +590,11 @@ fun GlintScheduleNavHost(
                         ScheduleScreen(
                             state = state,
                             forceTodayTrigger = forceTodayTrigger,
-                            onAddCourse = { day, sec ->
-                                navController.navigate("editor?courseId=-1&day=${day ?: -1}&sec=${sec ?: -1}")
+                            onAddCourse = { day, sec, endSec ->
+                                navController.navigate("editor?courseId=-1&day=${day ?: -1}&sec=${sec ?: -1}&endSec=${endSec ?: -1}")
                             },
                             onEditCourse = { id ->
-                                navController.navigate("editor?courseId=$id&day=-1&sec=-1")
+                                navController.navigate("editor?courseId=$id&day=-1&sec=-1&endSec=-1")
                             },
                             onDeleteCourse = { id -> viewModel.deleteCourses(listOf(id)) },
                             onQuickCancelSession = viewModel::quickCancelSession,
@@ -654,7 +654,7 @@ fun GlintScheduleNavHost(
                             onTestPreClass = viewModel::testPreClassAutomation,
                             onTestPostClass = viewModel::testPostClassAutomation,
                             onOpenPermissionDoctor = { navController.navigate("permissions") },
-                            onEditCourse = { id -> navController.navigate("editor?courseId=$id&day=-1&sec=-1") }
+                            onEditCourse = { id -> navController.navigate("editor?courseId=$id&day=-1&sec=-1&endSec=-1") }
                         )
                     }
                     composable("settings") {
@@ -726,21 +726,24 @@ fun GlintScheduleNavHost(
                         )
                     }
                     composable(
-                        route = "editor?courseId={courseId}&day={day}&sec={sec}",
+                        route = "editor?courseId={courseId}&day={day}&sec={sec}&endSec={endSec}",
                         arguments = listOf(
                             navArgument("courseId") { type = NavType.LongType; defaultValue = -1L },
                             navArgument("day") { type = NavType.IntType; defaultValue = -1 },
-                            navArgument("sec") { type = NavType.IntType; defaultValue = -1 }
+                            navArgument("sec") { type = NavType.IntType; defaultValue = -1 },
+                            navArgument("endSec") { type = NavType.IntType; defaultValue = -1 }
                         )
                     ) { entry ->
                         val courseId = entry.arguments?.getLong("courseId") ?: -1L
                         val day = entry.arguments?.getInt("day")?.takeIf { it in 1..7 }
                         val sec = entry.arguments?.getInt("sec")?.takeIf { it >= 1 }
+                        val endSec = entry.arguments?.getInt("endSec")?.takeIf { it >= 1 }
                         val existing = state.courses.firstOrNull { it.course.id == courseId }
                         CourseEditorScreen(
                             existingCourse = existing,
                             initialDayOfWeek = day,
                             initialStartSection = sec,
+                            initialEndSection = endSec,
                             appState = state,
                             onSave = { entity, sessions ->
                                 viewModel.saveCourse(entity, sessions) { navController.popBackStack() }

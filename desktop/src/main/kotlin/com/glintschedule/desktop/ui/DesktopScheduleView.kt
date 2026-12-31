@@ -1,5 +1,6 @@
 package com.glintschedule.desktop.ui
 
+import androidx.compose.foundation.VerticalScrollbar
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.hoverable
@@ -11,13 +12,16 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.rememberScrollbarAdapter
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
@@ -38,10 +42,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.isShiftPressed
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -64,12 +71,14 @@ fun DesktopScheduleView(
     onNotify: (String) -> Unit
 ) {
     val c = LocalDesktopColors.current
+    val density = LocalDensity.current
     val realCurrentWeek = remember(snapshot.semester.startDateEpochDay) {
         SyncWeekMask.currentWeekNumber(snapshot.semester.startDateEpochDay).coerceIn(1, snapshot.semester.totalWeeks.coerceAtLeast(1))
     }
     var viewWeek by remember(realCurrentWeek) { mutableStateOf(realCurrentWeek) }
     var selectedCourse by remember { mutableStateOf<SyncCourse?>(null) }
     var menuCellKey by remember { mutableStateOf<String?>(null) }
+    var dragRange by remember { mutableStateOf<Triple<Int, Int, Int>?>(null) }
     val nameFocus = remember { FocusRequester() }
     val totalWeeks = snapshot.semester.totalWeeks.coerceAtLeast(1)
 
@@ -189,7 +198,7 @@ fun DesktopScheduleView(
                     .pointerInput(totalWeeks) {
                         awaitPointerEventScope {
                             while (true) {
-                                val event = awaitPointerEvent()
+                                val event = awaitPointerEvent(PointerEventPass.Initial)
                                 if (event.type == PointerEventType.Scroll && event.keyboardModifiers.isShiftPressed) {
                                     val delta = event.changes.firstOrNull()?.scrollDelta ?: continue
                                     val amt = if (kotlin.math.abs(delta.x) > kotlin.math.abs(delta.y)) delta.x else delta.y
@@ -248,95 +257,219 @@ fun DesktopScheduleView(
                     }
                     HorizontalDivider(color = c.border.copy(alpha = 0.65f), thickness = 0.8.dp)
 
-                    Column(modifier = Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-                        for (sec in 1..maxSection) {
-                            val t = timeMap[sec]
-                            Row(
-                                modifier = Modifier.fillMaxWidth().height(58.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(
-                                    modifier = Modifier.width(60.dp).fillMaxHeight(),
-                                    verticalArrangement = Arrangement.Center,
-                                    horizontalAlignment = Alignment.CenterHorizontally
-                                ) {
-                                    Text("$sec", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = c.textPrimary)
-                                    if (t != null) {
-                                        Text(SyncWeekMask.formatMinute(t.startMinuteOfDay), fontSize = 9.5.sp, color = c.textMuted)
-                                    }
-                                }
-                                days.forEach { d ->
-                                    val date = SyncWeekMask.dateForWeekAndDay(snapshot.semester.startDateEpochDay, viewWeek, d)
-                                    val swap = swapByDate[date.toEpochDay()]
-                                    val isToday = date == LocalDate.now()
-                                    val effectiveDay = when {
-                                        swap?.mode == "HOLIDAY" -> -1
-                                        swap?.mode == "USE_WEEKDAY" -> swap.sourceDayOfWeek ?: d
-                                        else -> d
-                                    }
-                                    val hits = if (effectiveDay < 0) emptyList() else snapshot.courses.filter { course ->
-                                        !course.isUnscheduled && course.sessions.any { s ->
-                                            s.dayOfWeek == effectiveDay &&
-                                                SyncWeekMask.isActiveInWeek(s.weeksMask, viewWeek) &&
-                                                sec in s.startSection..s.endSection
+                    val gridScrollState = rememberScrollState()
+                    val rowHeight = 58.dp
+                    val totalGridHeight = rowHeight * maxSection
+                    val rowHeightPx = with(density) { rowHeight.toPx() }.coerceAtLeast(1f)
+                    Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .verticalScroll(gridScrollState)
+                                .padding(end = 8.dp)
+                        ) {
+                            // Left section time column
+                            Column(modifier = Modifier.width(60.dp).height(totalGridHeight)) {
+                                for (sec in 1..maxSection) {
+                                    val t = timeMap[sec]
+                                    Column(
+                                        modifier = Modifier.fillMaxWidth().height(rowHeight),
+                                        verticalArrangement = Arrangement.Center,
+                                        horizontalAlignment = Alignment.CenterHorizontally
+                                    ) {
+                                        Text("$sec", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = c.textPrimary)
+                                        if (t != null) {
+                                            Text(SyncWeekMask.formatMinute(t.startMinuteOfDay), fontSize = 9.5.sp, color = c.textMuted)
                                         }
                                     }
-                                    val cellKey = "$d-$sec"
-                                    val interactionSource = remember(cellKey) { MutableInteractionSource() }
-                                    val hovered by interactionSource.collectIsHoveredAsState()
-                                    Box(
+                                }
+                            }
+
+                            // Per-day columns: empty cells with long-press drag-to-create + spanning course cards
+                            days.forEach { d ->
+                                val date = SyncWeekMask.dateForWeekAndDay(snapshot.semester.startDateEpochDay, viewWeek, d)
+                                val swap = swapByDate[date.toEpochDay()]
+                                val isToday = date == LocalDate.now()
+                                val effectiveDay = when {
+                                    swap?.mode == "HOLIDAY" -> -1
+                                    swap?.mode == "USE_WEEKDAY" -> swap.sourceDayOfWeek ?: d
+                                    else -> d
+                                }
+                                val daySessions = if (effectiveDay < 0) emptyList() else snapshot.courses.flatMap { course ->
+                                    if (course.isUnscheduled) emptyList()
+                                    else course.sessions
+                                        .filter { it.dayOfWeek == effectiveDay && SyncWeekMask.isActiveInWeek(it.weeksMask, viewWeek) }
+                                        .map { course to it }
+                                }
+
+                                Box(modifier = Modifier.weight(1f).height(totalGridHeight)) {
+                                    // Background empty-slot grid supporting long-press drag across sections (e.g. 2-6 节)
+                                    Column(
                                         modifier = Modifier
-                                            .weight(1f)
-                                            .fillMaxHeight()
-                                            .hoverable(interactionSource)
-                                            .background(
-                                                when {
-                                                    hovered -> c.accent.copy(alpha = if (c.isDark) 0.12f else 0.08f)
-                                                    isToday -> c.accent.copy(alpha = 0.04f)
-                                                    else -> Color.Transparent
-                                                }
-                                            )
-                                            .border(0.35.dp, c.border.copy(alpha = 0.45f))
-                                            .padding(2.5.dp)
-                                            .desktopContextTrigger(
-                                                onClick = {
-                                                    if (hits.isNotEmpty()) {
-                                                        loadCourseToForm(hits.first())
-                                                    } else {
-                                                        selectedCourse = null
-                                                        formDay = d.toString()
-                                                        formStartSec = sec.toString()
-                                                        formEndSec = (sec + 1).coerceAtMost(maxSection).toString()
-                                                        runCatching { nameFocus.requestFocus() }
+                                            .fillMaxSize()
+                                            .pointerInput(d, maxSection, rowHeightPx) {
+                                                var anchorSec = 1
+                                                var dragMoved = false
+                                                detectDragGesturesAfterLongPress(
+                                                    onDragStart = { offset ->
+                                                        anchorSec = (offset.y / rowHeightPx).toInt().coerceIn(0, maxSection - 1) + 1
+                                                        dragMoved = false
+                                                        dragRange = Triple(d, anchorSec, anchorSec)
+                                                    },
+                                                    onDrag = { change, dragAmount ->
+                                                        change.consume()
+                                                        val cur = (change.position.y / rowHeightPx).toInt().coerceIn(0, maxSection - 1) + 1
+                                                        if (cur != anchorSec || kotlin.math.abs(dragAmount.y) > 4f) {
+                                                            dragMoved = true
+                                                        }
+                                                        dragRange = Triple(d, anchorSec, cur)
+                                                    },
+                                                    onDragEnd = {
+                                                        val sel = dragRange
+                                                        dragRange = null
+                                                        if (sel != null) {
+                                                            if (dragMoved || sel.second != sel.third) {
+                                                                val s = minOf(sel.second, sel.third)
+                                                                val e = maxOf(sel.second, sel.third)
+                                                                selectedCourse = null
+                                                                formDay = d.toString()
+                                                                formStartSec = s.toString()
+                                                                formEndSec = e.toString()
+                                                                runCatching { nameFocus.requestFocus() }
+                                                                onNotify("已选定 ${SyncWeekMask.weekdayLabel(d)} 第${s}-${e}节，输入课程名即可添加")
+                                                            } else {
+                                                                menuCellKey = "$d-${sel.second}"
+                                                            }
+                                                        }
+                                                    },
+                                                    onDragCancel = {
+                                                        dragRange = null
                                                     }
-                                                },
-                                                onContextMenu = { menuCellKey = cellKey }
-                                            )
+                                                )
+                                            }
                                     ) {
-                                        if (hits.isNotEmpty()) {
-                                            val first = hits.first()
-                                            val base = parseHexColor(first.colorHex)
-                                            val cardShape = RoundedCornerShape(8.dp)
+                                        for (sec in 1..maxSection) {
+                                            val cellKey = "$d-$sec"
+                                            val interactionSource = remember(cellKey) { MutableInteractionSource() }
+                                            val hovered by interactionSource.collectIsHoveredAsState()
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .height(rowHeight)
+                                                    .hoverable(interactionSource)
+                                                    .background(
+                                                        when {
+                                                            hovered -> c.accent.copy(alpha = if (c.isDark) 0.12f else 0.08f)
+                                                            isToday -> c.accent.copy(alpha = 0.04f)
+                                                            else -> Color.Transparent
+                                                        }
+                                                    )
+                                                    .border(0.35.dp, c.border.copy(alpha = 0.45f))
+                                                    .desktopContextTrigger(
+                                                        onClick = {
+                                                            selectedCourse = null
+                                                            formDay = d.toString()
+                                                            formStartSec = sec.toString()
+                                                            formEndSec = (sec + 1).coerceAtMost(maxSection).toString()
+                                                            runCatching { nameFocus.requestFocus() }
+                                                        },
+                                                        onContextMenu = { menuCellKey = cellKey }
+                                                    )
+                                            ) {
+                                                DropdownMenu(
+                                                    expanded = menuCellKey == cellKey,
+                                                    onDismissRequest = { menuCellKey = null }
+                                                ) {
+                                                    DropdownMenuItem(
+                                                        text = { Text("在此节次添加课程") },
+                                                        leadingIcon = { Icon(DesktopGlintIcons.Plus, null, modifier = Modifier.size(16.dp)) },
+                                                        onClick = {
+                                                            menuCellKey = null
+                                                            selectedCourse = null
+                                                            formDay = d.toString()
+                                                            formStartSec = sec.toString()
+                                                            formEndSec = (sec + 1).coerceAtMost(maxSection).toString()
+                                                            runCatching { nameFocus.requestFocus() }
+                                                        }
+                                                    )
+                                                    DropdownMenuItem(
+                                                        text = { Text("将此日设为放假停课") },
+                                                        leadingIcon = { Icon(DesktopGlintIcons.Warning, null, modifier = Modifier.size(16.dp)) },
+                                                        onClick = {
+                                                            menuCellKey = null
+                                                            val rest = snapshot.daySwaps.filterNot { it.dateEpochDay == date.toEpochDay() }
+                                                            onUpdateSnapshot(
+                                                                snapshot.copy(
+                                                                    daySwaps = (rest + SyncDaySwap(date.toEpochDay(), "HOLIDAY", label = "放假")).sortedBy { it.dateEpochDay },
+                                                                    exportedAtMillis = System.currentTimeMillis()
+                                                                )
+                                                            )
+                                                            onNotify("已将 $date 设为放假停课")
+                                                        }
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    // Foreground spanning course cards
+                                    daySessions.forEachIndexed { idx, (course, s) ->
+                                        val start = s.startSection.coerceIn(1, maxSection)
+                                        val end = s.endSection.coerceIn(start, maxSection)
+                                        val span = end - start + 1
+                                        val overlaps = daySessions.count { (_, other) ->
+                                            other !== s && other.startSection <= end && other.endSection >= start
+                                        } > 0
+                                        val cardKey = "card-$d-${course.syncKey}-${s.startSection}-${s.endSection}-$idx"
+                                        val base = parseHexColor(course.colorHex)
+                                        val cardShape = RoundedCornerShape(9.dp)
+                                        val topOffset = rowHeight * (start - 1) + 2.5.dp
+                                        val cardHeight = (rowHeight * span - 5.dp).coerceAtLeast(28.dp)
+                                        val cardInteraction = remember(cardKey) { MutableInteractionSource() }
+                                        val cardHovered by cardInteraction.collectIsHoveredAsState()
+
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(cardHeight)
+                                                .offset(y = topOffset)
+                                                .padding(horizontal = 2.5.dp)
+                                                .hoverable(cardInteraction)
+                                        ) {
                                             Row(
                                                 modifier = Modifier
                                                     .fillMaxSize()
                                                     .clip(cardShape)
-                                                    .background(base.copy(alpha = if (c.isDark) 0.30f else 0.14f))
+                                                    .background(
+                                                        base.copy(
+                                                            alpha = if (c.isDark) {
+                                                                if (cardHovered) 0.42f else 0.30f
+                                                            } else {
+                                                                if (cardHovered) 0.24f else 0.16f
+                                                            }
+                                                        )
+                                                    )
                                                     .border(
-                                                        width = if (hits.size > 1) 1.2.dp else 0.7.dp,
-                                                        color = if (hits.size > 1) c.danger else base.copy(alpha = 0.42f),
+                                                        width = if (overlaps) 1.3.dp else if (cardHovered) 1.2.dp else 0.8.dp,
+                                                        color = if (overlaps) c.danger else base.copy(alpha = if (cardHovered) 0.85f else 0.48f),
                                                         shape = cardShape
                                                     )
-                                                    .padding(horizontal = 4.dp, vertical = 4.dp),
+                                                    .desktopContextTrigger(
+                                                        onClick = {
+                                                            loadCourseToForm(course)
+                                                            runCatching { nameFocus.requestFocus() }
+                                                        },
+                                                        onContextMenu = { menuCellKey = cardKey }
+                                                    )
+                                                    .padding(horizontal = 5.dp, vertical = 5.dp),
                                                 verticalAlignment = Alignment.CenterVertically
                                             ) {
-                                                // Refined inset color bar matching Android card polish
                                                 Box(
                                                     modifier = Modifier
                                                         .width(3.dp)
                                                         .fillMaxHeight()
                                                         .clip(RoundedCornerShape(2.dp))
-                                                        .background(if (hits.size > 1) c.danger else base)
+                                                        .background(if (overlaps) c.danger else base)
                                                 )
                                                 Spacer(Modifier.width(5.dp))
                                                 Column(
@@ -344,16 +477,17 @@ fun DesktopScheduleView(
                                                     verticalArrangement = Arrangement.Center
                                                 ) {
                                                     Text(
-                                                        text = if (hits.size > 1) "${first.name} +${hits.size - 1}" else first.name,
-                                                        fontSize = 11.sp,
+                                                        text = course.name,
+                                                        fontSize = 11.5.sp,
                                                         fontWeight = FontWeight.SemiBold,
                                                         color = c.textPrimary,
-                                                        maxLines = 1,
+                                                        maxLines = if (span >= 2) 3 else 1,
                                                         overflow = TextOverflow.Ellipsis
                                                     )
-                                                    if (first.location.isNotBlank()) {
+                                                    val loc = s.locationOverride?.takeIf { it.isNotBlank() } ?: course.location
+                                                    if (loc.isNotBlank()) {
                                                         Text(
-                                                            text = "@${first.location}",
+                                                            text = "@$loc",
                                                             fontSize = 9.5.sp,
                                                             color = c.textSecondary,
                                                             maxLines = 1,
@@ -362,19 +496,16 @@ fun DesktopScheduleView(
                                                     }
                                                 }
                                             }
-                                        }
-                                        DropdownMenu(
-                                            expanded = menuCellKey == cellKey,
-                                            onDismissRequest = { menuCellKey = null }
-                                        ) {
-                                            if (hits.isNotEmpty()) {
-                                                val target = hits.first()
+                                            DropdownMenu(
+                                                expanded = menuCellKey == cardKey,
+                                                onDismissRequest = { menuCellKey = null }
+                                            ) {
                                                 DropdownMenuItem(
                                                     text = { Text("编辑课程") },
                                                     leadingIcon = { Icon(DesktopGlintIcons.Edit, null, modifier = Modifier.size(16.dp)) },
                                                     onClick = {
                                                         menuCellKey = null
-                                                        loadCourseToForm(target)
+                                                        loadCourseToForm(course)
                                                         runCatching { nameFocus.requestFocus() }
                                                     }
                                                 )
@@ -383,7 +514,7 @@ fun DesktopScheduleView(
                                                     leadingIcon = { Icon(DesktopGlintIcons.Tasks, null, modifier = Modifier.size(16.dp)) },
                                                     onClick = {
                                                         menuCellKey = null
-                                                        onAddTaskForCourse(target.name)
+                                                        onAddTaskForCourse(course.name)
                                                     }
                                                 )
                                                 DropdownMenuItem(
@@ -391,7 +522,7 @@ fun DesktopScheduleView(
                                                     leadingIcon = { Icon(DesktopGlintIcons.Sparkles, null, modifier = Modifier.size(16.dp)) },
                                                     onClick = {
                                                         menuCellKey = null
-                                                        onAskAiForCourse("帮我规划课程「${target.name}」的预习/复习与作业安排，并检查是否有冲突。")
+                                                        onAskAiForCourse("帮我规划课程「${course.name}」的预习/复习与作业安排，并检查是否有冲突。")
                                                     }
                                                 )
                                                 DropdownMenuItem(
@@ -401,47 +532,52 @@ fun DesktopScheduleView(
                                                         menuCellKey = null
                                                         onUpdateSnapshot(
                                                             snapshot.copy(
-                                                                courses = snapshot.courses.filterNot { it.name == target.name },
+                                                                courses = snapshot.courses.filterNot { it.name == course.name },
                                                                 exportedAtMillis = System.currentTimeMillis()
                                                             )
                                                         )
-                                                        onNotify("已删除课程「${target.name}」")
-                                                    }
-                                                )
-                                            } else {
-                                                DropdownMenuItem(
-                                                    text = { Text("在此节次添加课程") },
-                                                    leadingIcon = { Icon(DesktopGlintIcons.Plus, null, modifier = Modifier.size(16.dp)) },
-                                                    onClick = {
-                                                        menuCellKey = null
-                                                        selectedCourse = null
-                                                        formDay = d.toString()
-                                                        formStartSec = sec.toString()
-                                                        formEndSec = (sec + 1).coerceAtMost(maxSection).toString()
-                                                        runCatching { nameFocus.requestFocus() }
-                                                    }
-                                                )
-                                                DropdownMenuItem(
-                                                    text = { Text("将此日设为放假停课") },
-                                                    leadingIcon = { Icon(DesktopGlintIcons.Warning, null, modifier = Modifier.size(16.dp)) },
-                                                    onClick = {
-                                                        menuCellKey = null
-                                                        val rest = snapshot.daySwaps.filterNot { it.dateEpochDay == date.toEpochDay() }
-                                                        onUpdateSnapshot(
-                                                            snapshot.copy(
-                                                                daySwaps = (rest + SyncDaySwap(date.toEpochDay(), "HOLIDAY", label = "放假")).sortedBy { it.dateEpochDay },
-                                                                exportedAtMillis = System.currentTimeMillis()
-                                                            )
-                                                        )
-                                                        onNotify("已将 $date 设为放假停课")
+                                                        onNotify("已删除课程「${course.name}」")
                                                     }
                                                 )
                                             }
                                         }
                                     }
+
+                                    // Live drag-to-create selection preview (e.g. 2-6 节)
+                                    dragRange?.takeIf { it.first == d }?.let { sel ->
+                                        val s = minOf(sel.second, sel.third).coerceIn(1, maxSection)
+                                        val e = maxOf(sel.second, sel.third).coerceIn(s, maxSection)
+                                        val span = e - s + 1
+                                        val topOffset = rowHeight * (s - 1) + 2.dp
+                                        val boxHeight = (rowHeight * span - 4.dp).coerceAtLeast(28.dp)
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(boxHeight)
+                                                .offset(y = topOffset)
+                                                .padding(horizontal = 2.5.dp)
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(c.accent.copy(alpha = 0.22f))
+                                                .border(1.8.dp, c.accent, RoundedCornerShape(10.dp)),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = if (s == e) "第${s}节\n松手创建" else "第${s}-${e}节\n松手创建",
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = c.accent,
+                                                textAlign = TextAlign.Center,
+                                                lineHeight = 14.sp
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
+                        VerticalScrollbar(
+                            adapter = rememberScrollbarAdapter(gridScrollState),
+                            modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight()
+                        )
                     }
                 }
             }

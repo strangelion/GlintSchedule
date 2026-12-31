@@ -64,10 +64,14 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -114,7 +118,7 @@ import java.time.format.DateTimeFormatter
 fun ScheduleScreen(
     state: AppUiState,
     forceTodayTrigger: Int = 0,
-    onAddCourse: (dayOfWeek: Int?, startSection: Int?) -> Unit,
+    onAddCourse: (dayOfWeek: Int?, startSection: Int?, endSection: Int?) -> Unit,
     onEditCourse: (courseId: Long) -> Unit,
     onDeleteCourse: (courseId: Long) -> Unit,
     onQuickCancelSession: (ResolvedClassInstance) -> Unit,
@@ -327,14 +331,14 @@ fun ScheduleScreen(
                             onSelectInstance = { selectedInstance = it },
                             onToggleTask = onToggleTask,
                             onLaunchApp = onLaunchApp,
-                            onAddCourse = { onAddCourse(null, null) },
+                            onAddCourse = { onAddCourse(null, null, null) },
                             onOpenPortalImport = onOpenPortalImport
                         )
                     }
                     PureSquircleFab(
                         icon = GlintIcons.Plus,
                         contentDescription = "添加课程",
-                        onClick = { onAddCourse(null, null) },
+                        onClick = { onAddCourse(null, null, null) },
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
                             .navigationBarsPadding()
@@ -369,7 +373,7 @@ fun ScheduleScreen(
                                 hasWallpaper = hasActiveWallpaper,
                                 onCourseClick = { selectedInstance = it },
                                 onOverlapClusterClick = { selectedOverlapCluster = it },
-                                onEmptyCellClick = { day, section -> onAddCourse(day, section) },
+                                onEmptyCellClick = { day, section, endSection -> onAddCourse(day, section, endSection) },
                                 onJumpToWeek = { targetWeek ->
                                     scope.launch {
                                         pagerState.animateScrollToPage((targetWeek - 1).coerceIn(0, totalWeeks - 1))
@@ -380,7 +384,7 @@ fun ScheduleScreen(
                         PureSquircleFab(
                             icon = GlintIcons.Plus,
                             contentDescription = "添加课程",
-                            onClick = { onAddCourse(null, null) },
+                            onClick = { onAddCourse(null, null, null) },
                             modifier = Modifier
                                 .align(Alignment.BottomEnd)
                                 .padding(end = 14.dp, bottom = 14.dp)
@@ -436,7 +440,7 @@ fun ScheduleScreen(
                             hasWallpaper = hasActiveWallpaper,
                             onCourseClick = { selectedInstance = it },
                             onOverlapClusterClick = { selectedOverlapCluster = it },
-                            onEmptyCellClick = { day, section -> onAddCourse(day, section) },
+                            onEmptyCellClick = { day, section, endSection -> onAddCourse(day, section, endSection) },
                             onJumpToWeek = { targetWeek ->
                                 scope.launch {
                                     pagerState.animateScrollToPage((targetWeek - 1).coerceIn(0, totalWeeks - 1))
@@ -447,7 +451,7 @@ fun ScheduleScreen(
                     PureSquircleFab(
                         icon = GlintIcons.Plus,
                         contentDescription = "添加课程",
-                        onClick = { onAddCourse(null, null) },
+                        onClick = { onAddCourse(null, null, null) },
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
                             .navigationBarsPadding()
@@ -770,10 +774,13 @@ private fun WeeklyTimetableGrid(
     hasWallpaper: Boolean,
     onCourseClick: (ResolvedClassInstance) -> Unit,
     onOverlapClusterClick: (List<ResolvedClassInstance>) -> Unit,
-    onEmptyCellClick: (dayOfWeek: Int, startSection: Int) -> Unit,
+    onEmptyCellClick: (dayOfWeek: Int, startSection: Int, endSection: Int?) -> Unit,
     onJumpToWeek: (Int) -> Unit
 ) {
     val colors = LocalPureColors.current
+    val density = LocalDensity.current
+    val haptic = LocalHapticFeedback.current
+    var dragRange by remember { mutableStateOf<Triple<Int, Int, Int>?>(null) }
     val rowHeightPref by ThemePrefs.rowHeightDp.collectAsState()
     val cornerRadiusPref by ThemePrefs.cardCornerRadiusDp.collectAsState()
     val cardStyle by ThemePrefs.cardStyle.collectAsState()
@@ -945,20 +952,54 @@ private fun WeeklyTimetableGrid(
                 }
             }
 
-            // Day columns with side-by-side overlapping course layout
+            // Day columns with side-by-side overlapping course layout + long-press drag-to-create
+            val rowHeightPx = with(density) { rowHeight.toPx() }.coerceAtLeast(1f)
             days.forEach { day ->
                 val dayClasses = weekMap[day].orEmpty()
                 val placed = remember(dayClasses) { computeOverlapLanes(dayClasses) }
                 BoxWithConstraints(modifier = Modifier.weight(1f).height(totalHeight)) {
                     val colWidth = maxWidth
-                    Column(modifier = Modifier.fillMaxSize()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .pointerInput(day, maxSection, rowHeightPx) {
+                                detectDragGesturesAfterLongPress(
+                                    onDragStart = { offset ->
+                                        val anchor = (offset.y / rowHeightPx).toInt().coerceIn(0, maxSection - 1) + 1
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        dragRange = Triple(day, anchor, anchor)
+                                    },
+                                    onDrag = { change, _ ->
+                                        change.consume()
+                                        val cur = (change.position.y / rowHeightPx).toInt().coerceIn(0, maxSection - 1) + 1
+                                        val prev = dragRange
+                                        if (prev != null && prev.first == day && prev.third != cur) {
+                                            dragRange = Triple(day, prev.second, cur)
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        }
+                                    },
+                                    onDragEnd = {
+                                        val sel = dragRange
+                                        dragRange = null
+                                        if (sel != null && sel.first == day) {
+                                            val s = minOf(sel.second, sel.third)
+                                            val e = maxOf(sel.second, sel.third)
+                                            onEmptyCellClick(day, s, e)
+                                        }
+                                    },
+                                    onDragCancel = {
+                                        dragRange = null
+                                    }
+                                )
+                            }
+                    ) {
                         for (sec in 1..maxSection) {
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(rowHeight)
                                     .border(0.3.dp, gridLineColor)
-                                    .clickable { onEmptyCellClick(day, sec) }
+                                    .clickable { onEmptyCellClick(day, sec, null) }
                             )
                         }
                     }
@@ -1131,6 +1172,35 @@ private fun WeeklyTimetableGrid(
                                     .offset(x = leftOffset, y = topOffset)
                                     .padding(horizontal = gap * 0.7f)
                                     .clickable { onCourseClick(inst) }
+                            )
+                        }
+                    }
+
+                    // Live long-press drag-to-create selection preview (e.g. 2-6 节)
+                    dragRange?.takeIf { it.first == day }?.let { sel ->
+                        val s = minOf(sel.second, sel.third).coerceIn(1, maxSection)
+                        val e = maxOf(sel.second, sel.third).coerceIn(s, maxSection)
+                        val span = e - s + 1
+                        val topOffset = rowHeight * (s - 1) + 2.dp
+                        val boxHeight = (rowHeight * span - 4.dp).coerceAtLeast(28.dp)
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(boxHeight)
+                                .offset(y = topOffset)
+                                .padding(horizontal = 2.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(colors.accent.copy(alpha = 0.22f))
+                                .border(1.8.dp, colors.accent, RoundedCornerShape(10.dp)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = if (s == e) "第${s}节\n松手创建" else "第${s}-${e}节\n松手创建",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = colors.accent,
+                                textAlign = TextAlign.Center,
+                                lineHeight = 13.sp
                             )
                         }
                     }

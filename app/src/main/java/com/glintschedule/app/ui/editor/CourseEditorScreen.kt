@@ -83,6 +83,7 @@ fun CourseEditorScreen(
     existingCourse: CourseWithSessions?,
     initialDayOfWeek: Int?,
     initialStartSection: Int?,
+    initialEndSection: Int? = null,
     appState: AppUiState,
     onSave: (CourseEntity, List<CourseSessionEntity>) -> Unit,
     onBack: () -> Unit
@@ -119,11 +120,12 @@ fun CourseEditorScreen(
                 }
             } else {
                 val startSec = (initialStartSection ?: 1).coerceIn(1, maxSection)
+                val endSec = (initialEndSection ?: (startSec + 1)).coerceIn(startSec, maxSection)
                 add(
                     SessionDraft(
                         dayOfWeek = (initialDayOfWeek ?: 1).coerceIn(1, 7),
                         startSection = startSec,
-                        endSection = (startSec + 1).coerceAtMost(maxSection),
+                        endSection = endSec,
                         weeksMask = WeekMaskUtils.fromRange(1, minOf(16, totalWeeks))
                     )
                 )
