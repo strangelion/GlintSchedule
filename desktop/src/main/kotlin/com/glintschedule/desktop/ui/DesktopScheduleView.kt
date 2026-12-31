@@ -13,13 +13,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -57,7 +57,6 @@ fun DesktopScheduleView(
     var viewWeek by remember(realCurrentWeek) { mutableStateOf(realCurrentWeek) }
     var selectedCourse by remember { mutableStateOf<SyncCourse?>(null) }
 
-    // Inspector form state
     var formName by remember { mutableStateOf("") }
     var formTeacher by remember { mutableStateOf("") }
     var formLocation by remember { mutableStateOf("") }
@@ -88,7 +87,7 @@ fun DesktopScheduleView(
         }
     }
 
-    Row(modifier = Modifier.fillMaxSize().padding(18.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+    Row(modifier = Modifier.fillMaxSize().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         // Left: Weekly Timetable Grid
         Column(modifier = Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(
@@ -97,28 +96,47 @@ fun DesktopScheduleView(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Column {
-                    Text("第 $viewWeek 周课表", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = c.textPrimary)
+                    Text("第 $viewWeek 周课表", fontSize = 21.sp, fontWeight = FontWeight.Bold, color = c.textPrimary)
                     Text("${snapshot.semester.semesterName} · 共 ${snapshot.courses.size} 门课程", fontSize = 12.sp, color = c.textSecondary)
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedButton(onClick = { viewWeek = (viewWeek - 1).coerceAtLeast(1) }) { Text("上一周") }
-                    OutlinedButton(onClick = { viewWeek = realCurrentWeek }) { Text("本周") }
-                    OutlinedButton(onClick = { viewWeek = (viewWeek + 1).coerceAtMost(snapshot.semester.totalWeeks.coerceAtLeast(1)) }) { Text("下一周") }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    DesktopIconButton(
+                        icon = DesktopGlintIcons.ChevronLeft,
+                        contentDescription = "上一周",
+                        onClick = { viewWeek = (viewWeek - 1).coerceAtLeast(1) }
+                    )
+                    DesktopPill(
+                        label = "第 $viewWeek / ${snapshot.semester.totalWeeks} 周",
+                        selected = viewWeek == realCurrentWeek,
+                        onClick = { viewWeek = realCurrentWeek }
+                    )
+                    DesktopIconButton(
+                        icon = DesktopGlintIcons.ChevronRight,
+                        contentDescription = "下一周",
+                        onClick = { viewWeek = (viewWeek + 1).coerceAtMost(snapshot.semester.totalWeeks.coerceAtLeast(1)) }
+                    )
+                    if (viewWeek != realCurrentWeek) {
+                        DesktopGhostButton(text = "回到本周", onClick = { viewWeek = realCurrentWeek })
+                    }
                 }
             }
 
             if (collisions.isNotEmpty()) {
                 DesktopCard(
                     backgroundColor = c.danger.copy(alpha = 0.08f),
-                    borderColor = c.danger.copy(alpha = 0.45f)
+                    borderColor = c.danger.copy(alpha = 0.45f),
+                    cornerRadius = 12.dp
                 ) {
-                    Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
-                        Text(
-                            text = "检测到 ${collisions.size} 处排课时间冲突",
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = c.danger
-                        )
+                    Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Icon(DesktopGlintIcons.Warning, null, tint = c.danger, modifier = Modifier.size(16.dp))
+                            Text(
+                                text = "检测到 ${collisions.size} 处排课时间冲突",
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = c.danger
+                            )
+                        }
                         collisions.take(3).forEach { col ->
                             Text(
                                 text = "• ${col.courseAName} ↔ ${col.courseBName}：${SyncWeekMask.weekdayLabel(col.dayOfWeek)} ${col.overlapSections} (${col.overlapWeeks})",
@@ -134,11 +152,11 @@ fun DesktopScheduleView(
                 Column(modifier = Modifier.fillMaxSize()) {
                     // Header Row
                     Row(
-                        modifier = Modifier.fillMaxWidth().background(c.subtle).padding(vertical = 8.dp),
+                        modifier = Modifier.fillMaxWidth().background(c.subtle.copy(alpha = 0.65f)).padding(vertical = 9.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Box(modifier = Modifier.width(62.dp), contentAlignment = Alignment.Center) {
-                            Text("节次", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = c.textSecondary)
+                        Box(modifier = Modifier.width(60.dp), contentAlignment = Alignment.Center) {
+                            Text("节次", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = c.textSecondary)
                         }
                         days.forEach { d ->
                             val date = SyncWeekMask.dateForWeekAndDay(snapshot.semester.startDateEpochDay, viewWeek, d)
@@ -148,34 +166,41 @@ fun DesktopScheduleView(
                                 modifier = Modifier.weight(1f),
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
-                                Text(
-                                    text = SyncWeekMask.weekdayLabel(d),
-                                    fontSize = 12.sp,
-                                    fontWeight = if (isToday) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (isToday) c.accent else c.textPrimary
-                                )
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(if (isToday) c.accent else Color.Transparent)
+                                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                                ) {
+                                    Text(
+                                        text = SyncWeekMask.weekdayLabel(d),
+                                        fontSize = 11.5.sp,
+                                        fontWeight = if (isToday) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (isToday) Color.White else c.textPrimary
+                                    )
+                                }
                                 Text(
                                     text = buildString {
                                         append("${date.monthValue}/${date.dayOfMonth}")
                                         if (swap != null) append(if (swap.mode == "HOLIDAY") " 假" else " 调")
                                     },
                                     fontSize = 10.sp,
-                                    color = if (swap != null) c.warning else c.textMuted
+                                    color = if (swap != null) c.warning else if (isToday) c.accent else c.textMuted
                                 )
                             }
                         }
                     }
-                    HorizontalDivider(color = c.border, thickness = 0.8.dp)
+                    HorizontalDivider(color = c.border.copy(alpha = 0.65f), thickness = 0.8.dp)
 
                     Column(modifier = Modifier.weight(1f).verticalScroll(rememberScrollState())) {
                         for (sec in 1..maxSection) {
                             val t = timeMap[sec]
                             Row(
-                                modifier = Modifier.fillMaxWidth().height(56.dp),
+                                modifier = Modifier.fillMaxWidth().height(58.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Column(
-                                    modifier = Modifier.width(62.dp).fillMaxHeight(),
+                                    modifier = Modifier.width(60.dp).fillMaxHeight(),
                                     verticalArrangement = Arrangement.Center,
                                     horizontalAlignment = Alignment.CenterHorizontally
                                 ) {
@@ -187,6 +212,7 @@ fun DesktopScheduleView(
                                 days.forEach { d ->
                                     val date = SyncWeekMask.dateForWeekAndDay(snapshot.semester.startDateEpochDay, viewWeek, d)
                                     val swap = swapByDate[date.toEpochDay()]
+                                    val isToday = date == LocalDate.now()
                                     val effectiveDay = when {
                                         swap?.mode == "HOLIDAY" -> -1
                                         swap?.mode == "USE_WEEKDAY" -> swap.sourceDayOfWeek ?: d
@@ -203,8 +229,9 @@ fun DesktopScheduleView(
                                         modifier = Modifier
                                             .weight(1f)
                                             .fillMaxHeight()
-                                            .border(0.4.dp, c.border.copy(alpha = 0.6f))
-                                            .padding(2.dp)
+                                            .background(if (isToday) c.accent.copy(alpha = 0.04f) else Color.Transparent)
+                                            .border(0.35.dp, c.border.copy(alpha = 0.45f))
+                                            .padding(2.5.dp)
                                             .clickable {
                                                 if (hits.isNotEmpty()) {
                                                     loadCourseToForm(hits.first())
@@ -218,36 +245,51 @@ fun DesktopScheduleView(
                                     ) {
                                         if (hits.isNotEmpty()) {
                                             val first = hits.first()
-                                            val bg = parseHexColor(first.colorHex)
-                                            Column(
+                                            val base = parseHexColor(first.colorHex)
+                                            val cardShape = RoundedCornerShape(8.dp)
+                                            Row(
                                                 modifier = Modifier
                                                     .fillMaxSize()
-                                                    .clip(RoundedCornerShape(7.dp))
-                                                    .background(bg.copy(alpha = if (c.isDark) 0.34f else 0.16f))
+                                                    .clip(cardShape)
+                                                    .background(base.copy(alpha = if (c.isDark) 0.30f else 0.14f))
                                                     .border(
-                                                        1.dp,
-                                                        if (hits.size > 1) c.danger else bg.copy(alpha = 0.55f),
-                                                        RoundedCornerShape(7.dp)
+                                                        width = if (hits.size > 1) 1.2.dp else 0.7.dp,
+                                                        color = if (hits.size > 1) c.danger else base.copy(alpha = 0.42f),
+                                                        shape = cardShape
                                                     )
-                                                    .padding(horizontal = 5.dp, vertical = 3.dp),
-                                                verticalArrangement = Arrangement.Center
+                                                    .padding(horizontal = 4.dp, vertical = 4.dp),
+                                                verticalAlignment = Alignment.CenterVertically
                                             ) {
-                                                Text(
-                                                    text = if (hits.size > 1) "${first.name} +${hits.size - 1}" else first.name,
-                                                    fontSize = 11.sp,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    color = c.textPrimary,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
+                                                // Refined inset color bar matching Android card polish
+                                                Box(
+                                                    modifier = Modifier
+                                                        .width(3.dp)
+                                                        .fillMaxHeight()
+                                                        .clip(RoundedCornerShape(2.dp))
+                                                        .background(if (hits.size > 1) c.danger else base)
                                                 )
-                                                if (first.location.isNotBlank()) {
+                                                Spacer(Modifier.width(5.dp))
+                                                Column(
+                                                    modifier = Modifier.weight(1f),
+                                                    verticalArrangement = Arrangement.Center
+                                                ) {
                                                     Text(
-                                                        text = first.location,
-                                                        fontSize = 9.5.sp,
-                                                        color = c.textSecondary,
+                                                        text = if (hits.size > 1) "${first.name} +${hits.size - 1}" else first.name,
+                                                        fontSize = 11.sp,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        color = c.textPrimary,
                                                         maxLines = 1,
                                                         overflow = TextOverflow.Ellipsis
                                                     )
+                                                    if (first.location.isNotBlank()) {
+                                                        Text(
+                                                            text = "@${first.location}",
+                                                            fontSize = 9.5.sp,
+                                                            color = c.textSecondary,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                    }
                                                 }
                                             }
                                         }
@@ -260,23 +302,40 @@ fun DesktopScheduleView(
             }
         }
 
-        // Right: Inspector Pane (Add/Edit Course + Quick Holiday)
+        // Right: Inspector Pane
         DesktopCard(modifier = Modifier.width(310.dp).fillMaxHeight()) {
             Column(
                 modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text(
-                    text = if (selectedCourse != null) "编辑课程" else "新增课程",
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = c.textPrimary
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (selectedCourse != null) "编辑课程" else "新增课程",
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = c.textPrimary
+                    )
+                    if (selectedCourse != null) {
+                        DesktopIconButton(
+                            icon = DesktopGlintIcons.Close,
+                            contentDescription = "取消编辑",
+                            onClick = {
+                                selectedCourse = null
+                                formName = ""; formTeacher = ""; formLocation = ""
+                            }
+                        )
+                    }
+                }
                 OutlinedTextField(
                     value = formName,
                     onValueChange = { formName = it },
                     label = { Text("课程名称") },
                     singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
@@ -284,6 +343,7 @@ fun DesktopScheduleView(
                     onValueChange = { formTeacher = it },
                     label = { Text("教师") },
                     singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
@@ -291,14 +351,16 @@ fun DesktopScheduleView(
                     onValueChange = { formLocation = it },
                     label = { Text("教室地点") },
                     singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = formDay,
                         onValueChange = { formDay = it.filter(Char::isDigit).take(1) },
-                        label = { Text("星期(1-7)") },
+                        label = { Text("星期") },
                         singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.weight(1f)
                     )
                     OutlinedTextField(
@@ -306,6 +368,7 @@ fun DesktopScheduleView(
                         onValueChange = { formStartSec = it.filter(Char::isDigit).take(2) },
                         label = { Text("起始节") },
                         singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.weight(1f)
                     )
                     OutlinedTextField(
@@ -313,6 +376,7 @@ fun DesktopScheduleView(
                         onValueChange = { formEndSec = it.filter(Char::isDigit).take(2) },
                         label = { Text("结束节") },
                         singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -322,6 +386,7 @@ fun DesktopScheduleView(
                         onValueChange = { formStartWeek = it.filter(Char::isDigit).take(2) },
                         label = { Text("起始周") },
                         singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.weight(1f)
                     )
                     OutlinedTextField(
@@ -329,16 +394,20 @@ fun DesktopScheduleView(
                         onValueChange = { formEndWeek = it.filter(Char::isDigit).take(2) },
                         label = { Text("结束周") },
                         singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.weight(1f)
                     )
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(
+                    DesktopPrimaryButton(
+                        text = if (selectedCourse != null) "保存更新" else "添加课程",
+                        icon = if (selectedCourse != null) DesktopGlintIcons.Check else DesktopGlintIcons.Plus,
+                        modifier = Modifier.weight(1f),
                         onClick = {
                             val name = formName.trim()
                             if (name.isEmpty()) {
                                 onNotify("请填写课程名称")
-                                return@Button
+                                return@DesktopPrimaryButton
                             }
                             val d = formDay.toIntOrNull()?.coerceIn(1, 7) ?: 1
                             val ss = formStartSec.toIntOrNull()?.coerceAtLeast(1) ?: 1
@@ -369,12 +438,14 @@ fun DesktopScheduleView(
                             onNotify(if (colCount > 0) "已保存「$name」（当前有 $colCount 处时间冲突）" else "已保存课程「$name」")
                             selectedCourse = null
                             formName = ""; formTeacher = ""; formLocation = ""
-                        },
-                        modifier = Modifier.weight(1f)
-                    ) { Text(if (selectedCourse != null) "更新" else "添加") }
+                        }
+                    )
 
                     if (selectedCourse != null) {
-                        OutlinedButton(
+                        DesktopGhostButton(
+                            text = "删除",
+                            icon = DesktopGlintIcons.Trash,
+                            tint = c.danger,
                             onClick = {
                                 val target = selectedCourse!!
                                 onUpdateSnapshot(
@@ -387,17 +458,18 @@ fun DesktopScheduleView(
                                 formName = ""; formTeacher = ""; formLocation = ""
                                 onNotify("已删除课程「${target.name}」")
                             }
-                        ) { Text("删除", color = c.danger) }
+                        )
                     }
                 }
 
-                HorizontalDivider(color = c.border, modifier = Modifier.padding(vertical = 4.dp))
+                HorizontalDivider(color = c.border.copy(alpha = 0.65f), modifier = Modifier.padding(vertical = 4.dp))
                 Text("快速放假设置", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = c.textPrimary)
                 OutlinedTextField(
                     value = formHolidayDate,
                     onValueChange = { formHolidayDate = it },
                     label = { Text("日期 (YYYY-MM-DD)") },
                     singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
@@ -405,10 +477,13 @@ fun DesktopScheduleView(
                     onValueChange = { formHolidayLabel = it },
                     label = { Text("备注") },
                     singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(
+                    DesktopGhostButton(
+                        text = "设为放假",
+                        modifier = Modifier.weight(1f),
                         onClick = {
                             runCatching { LocalDate.parse(formHolidayDate.trim()) }.onSuccess { dt ->
                                 val rest = snapshot.daySwaps.filterNot { it.dateEpochDay == dt.toEpochDay() }
@@ -420,19 +495,19 @@ fun DesktopScheduleView(
                                 )
                                 onNotify("已设置 $dt 放假停课")
                             }.onFailure { onNotify("日期格式应为 YYYY-MM-DD") }
-                        },
-                        modifier = Modifier.weight(1f)
-                    ) { Text("设为放假") }
-                    OutlinedButton(
+                        }
+                    )
+                    DesktopGhostButton(
+                        text = "清除",
+                        modifier = Modifier.weight(1f),
                         onClick = {
                             runCatching { LocalDate.parse(formHolidayDate.trim()) }.onSuccess { dt ->
                                 val rest = snapshot.daySwaps.filterNot { it.dateEpochDay == dt.toEpochDay() }
                                 onUpdateSnapshot(snapshot.copy(daySwaps = rest, exportedAtMillis = System.currentTimeMillis()))
                                 onNotify("已清除 $dt 放假/调休")
                             }
-                        },
-                        modifier = Modifier.weight(1f)
-                    ) { Text("清除") }
+                        }
+                    )
                 }
             }
         }

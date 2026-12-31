@@ -17,8 +17,27 @@ enum class DesktopAiProvider(val label: String, val defaultBaseUrl: String) {
 }
 
 @Serializable
+enum class DesktopWindowEffect(val label: String) {
+    NONE("无"),
+    ACRYLIC("亚克力"),
+    MICA("Mica"),
+    MICA_ALT("Mica Alt"),
+    LIQUID_GLASS("液态玻璃")
+}
+
+@Serializable
+enum class DesktopGlassStyle(val label: String) {
+    CLEAR_DROPLET("清透水滴"),
+    STANDARD_LIQUID("标准液态"),
+    FROSTED_JELLY("柔雾凝脂"),
+    PRISM_RAINBOW("流光棱镜")
+}
+
+@Serializable
 data class DesktopSettings(
     val darkTheme: Boolean = false,
+    val windowEffect: DesktopWindowEffect = DesktopWindowEffect.LIQUID_GLASS,
+    val glassStyle: DesktopGlassStyle = DesktopGlassStyle.STANDARD_LIQUID,
     val deviceId: String = "desktop-${UUID.randomUUID().toString().take(8)}",
     val deviceName: String = runCatching { InetAddress.getLocalHost().hostName }.getOrDefault("PC"),
     val aiProvider: DesktopAiProvider = DesktopAiProvider.OPENAI,

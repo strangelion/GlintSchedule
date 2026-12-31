@@ -1,6 +1,7 @@
 package com.glintschedule.desktop.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,15 +11,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -35,7 +35,6 @@ import com.glintschedule.sync.GlintSyncSnapshot
 import com.glintschedule.sync.SyncKeyGenerator
 import com.glintschedule.sync.SyncTask
 import com.glintschedule.sync.SyncWeekMask
-import java.time.LocalDate
 import java.time.LocalDateTime
 
 @Composable
@@ -87,17 +86,22 @@ fun DesktopTasksView(
         return null
     }
 
-    Column(modifier = Modifier.fillMaxSize().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+    Column(modifier = Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             Column {
-                Text("清单与作业", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = c.textPrimary)
+                Text("清单与作业", fontSize = 21.sp, fontWeight = FontWeight.Bold, color = c.textPrimary)
                 Text("支持课前精确时间提醒与手机端双向同步", fontSize = 12.sp, color = c.textSecondary)
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                tabs.forEachIndexed { idx, label ->
-                    DesktopPill(label = label, selected = selectedTab == idx, onClick = { selectedTab = idx })
-                }
-            }
+            DesktopSegmentedControl(
+                items = tabs,
+                selectedIndex = selectedTab,
+                onSelect = { selectedTab = it },
+                modifier = Modifier.width(340.dp)
+            )
         }
 
         // Quick Add Bar
@@ -112,6 +116,7 @@ fun DesktopTasksView(
                     onValueChange = { newTitle = it },
                     placeholder = { Text("输入新作业或课前准备事项...") },
                     singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.weight(1.5f)
                 )
                 OutlinedTextField(
@@ -119,6 +124,7 @@ fun DesktopTasksView(
                     onValueChange = { newCourseName = it },
                     placeholder = { Text("关联课程（可空）") },
                     singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.weight(0.9f)
                 )
                 DesktopPill(
@@ -126,49 +132,66 @@ fun DesktopTasksView(
                     selected = true,
                     onClick = { newPhase = if (newPhase == "PRE_CLASS") "POST_CLASS" else "PRE_CLASS" }
                 )
-                Button(onClick = {
-                    val t = newTitle.trim()
-                    if (t.isEmpty()) return@Button
-                    val cn = newCourseName.trim().takeIf { it.isNotEmpty() }
-                    val task = SyncTask(
-                        syncKey = SyncKeyGenerator.taskKey(t, cn, System.currentTimeMillis()),
-                        courseName = cn,
-                        title = t,
-                        triggerPhase = newPhase,
-                        remindBeforeNextClass = cn != null
-                    )
-                    onUpdateSnapshot(snapshot.copy(tasks = listOf(task) + snapshot.tasks, exportedAtMillis = System.currentTimeMillis()))
-                    newTitle = ""
-                    onNotify("已添加待办「$t」")
-                }) { Text("添加") }
+                DesktopPrimaryButton(
+                    text = "添加",
+                    icon = DesktopGlintIcons.Plus,
+                    onClick = {
+                        val t = newTitle.trim()
+                        if (t.isEmpty()) return@DesktopPrimaryButton
+                        val cn = newCourseName.trim().takeIf { it.isNotEmpty() }
+                        val task = SyncTask(
+                            syncKey = SyncKeyGenerator.taskKey(t, cn, System.currentTimeMillis()),
+                            courseName = cn,
+                            title = t,
+                            triggerPhase = newPhase,
+                            remindBeforeNextClass = cn != null
+                        )
+                        onUpdateSnapshot(snapshot.copy(tasks = listOf(task) + snapshot.tasks, exportedAtMillis = System.currentTimeMillis()))
+                        newTitle = ""
+                        onNotify("已添加待办「$t」")
+                    }
+                )
             }
         }
 
         if (filtered.isEmpty()) {
             Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                Text("当前分类暂无待办", fontSize = 14.sp, color = c.textMuted)
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Icon(DesktopGlintIcons.Tasks, null, tint = c.textMuted, modifier = Modifier.size(32.dp))
+                    Text("当前分类暂无待办", fontSize = 14.sp, color = c.textMuted)
+                }
             }
         } else {
             LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(filtered, key = { "${it.syncKey}_${it.createdAtMillis}_${it.title}" }) { task ->
                     val preHint = nextPreClassText(task)
-                    DesktopCard {
+                    DesktopCard(cornerRadius = 14.dp) {
                         Row(
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 11.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Checkbox(
-                                checked = task.completed,
-                                onCheckedChange = { checked ->
-                                    val next = snapshot.tasks.map {
-                                        if (it === task || (it.syncKey == task.syncKey && it.title == task.title)) {
-                                            it.copy(completed = checked)
-                                        } else it
-                                    }
-                                    onUpdateSnapshot(snapshot.copy(tasks = next, exportedAtMillis = System.currentTimeMillis()))
-                                }
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable {
+                                        val next = snapshot.tasks.map {
+                                            if (it === task || (it.syncKey == task.syncKey && it.title == task.title)) {
+                                                it.copy(completed = !task.completed)
+                                            } else it
+                                        }
+                                        onUpdateSnapshot(snapshot.copy(tasks = next, exportedAtMillis = System.currentTimeMillis()))
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = if (task.completed) DesktopGlintIcons.CheckBoxChecked else DesktopGlintIcons.CheckBoxEmpty,
+                                    contentDescription = if (task.completed) "标为未完成" else "标为已完成",
+                                    tint = if (task.completed) c.accent else c.textMuted,
+                                    modifier = Modifier.size(21.dp)
+                                )
+                            }
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = task.title,
@@ -178,11 +201,12 @@ fun DesktopTasksView(
                                     textDecoration = if (task.completed) TextDecoration.LineThrough else TextDecoration.None
                                 )
                                 Spacer(Modifier.height(3.dp))
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                                     Text(
                                         text = if (task.triggerPhase == "PRE_CLASS") "课前准备" else "课后作业",
                                         fontSize = 10.5.sp,
                                         color = c.accent,
+                                        fontWeight = FontWeight.SemiBold,
                                         modifier = Modifier.clip(RoundedCornerShape(5.dp)).background(c.accentSoft).padding(horizontal = 6.dp, vertical = 2.dp)
                                     )
                                     if (!task.courseName.isNullOrBlank()) {
@@ -198,13 +222,23 @@ fun DesktopTasksView(
                                     }
                                 }
                             }
-                            TextButton(onClick = {
-                                onSendToAi("关于待办「${task.title}」（课程：${task.courseName ?: "通用"}），请帮我拆解执行步骤并给出时间规划建议。")
-                            }) { Text("问 AI") }
-                            OutlinedButton(onClick = {
-                                val next = snapshot.tasks.filterNot { it.syncKey == task.syncKey && it.title == task.title }
-                                onUpdateSnapshot(snapshot.copy(tasks = next, exportedAtMillis = System.currentTimeMillis()))
-                            }) { Text("删除", color = c.danger) }
+                            DesktopGhostButton(
+                                text = "问 AI",
+                                icon = DesktopGlintIcons.Sparkles,
+                                tint = c.accent,
+                                onClick = {
+                                    onSendToAi("关于待办「${task.title}」（课程：${task.courseName ?: "通用"}），请帮我拆解执行步骤并给出时间规划建议。")
+                                }
+                            )
+                            DesktopIconButton(
+                                icon = DesktopGlintIcons.Trash,
+                                contentDescription = "删除待办",
+                                tint = c.danger,
+                                onClick = {
+                                    val next = snapshot.tasks.filterNot { it.syncKey == task.syncKey && it.title == task.title }
+                                    onUpdateSnapshot(snapshot.copy(tasks = next, exportedAtMillis = System.currentTimeMillis()))
+                                }
+                            )
                         }
                     }
                 }

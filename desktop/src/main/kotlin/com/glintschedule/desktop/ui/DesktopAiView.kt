@@ -6,22 +6,20 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -45,6 +43,7 @@ import com.glintschedule.desktop.ai.DesktopAgentTools
 import com.glintschedule.desktop.ai.DesktopAiClient
 import com.glintschedule.desktop.ai.DesktopContextCompactor
 import com.glintschedule.desktop.ai.DesktopToolCall
+import com.glintschedule.desktop.ai.DesktopToolResult
 import com.glintschedule.desktop.ai.DesktopToolRiskClassifier
 import com.glintschedule.desktop.ai.DesktopWireMessage
 import com.glintschedule.desktop.ai.ToolRiskAssessment
@@ -239,7 +238,7 @@ fun DesktopAiView(
                         val result = if (approved) {
                             toolsEngine.execute(tc.name, tc.arguments)
                         } else {
-                            com.glintschedule.desktop.ai.DesktopToolResult(false, "用户已拒绝执行", "操作被用户拒绝（${assessment.reason}）")
+                            DesktopToolResult(false, "用户已拒绝执行", "操作被用户拒绝（${assessment.reason}）")
                         }
                         if (result.compactRequested) shouldCompactAfter = true
 
@@ -267,21 +266,22 @@ fun DesktopAiView(
         }
     }
 
-    Row(modifier = Modifier.fillMaxSize().padding(18.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+    Row(modifier = Modifier.fillMaxSize().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         Column(modifier = Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            // Header + Risk Review Policy Selector
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Column {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("AI 助手", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = c.textPrimary)
+                        Icon(DesktopGlintIcons.Sparkles, null, tint = c.accent, modifier = Modifier.size(20.dp))
+                        Text("AI 助手", fontSize = 21.sp, fontWeight = FontWeight.Bold, color = c.textPrimary)
                         if (settings.reviewPolicy == AiReviewPolicy.NONE_UNRESTRICTED) {
-                            Text(
-                                "无审查模式已开启",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = Color.White,
-                                modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(c.danger).padding(horizontal = 8.dp, vertical = 2.dp)
-                            )
+                            Row(
+                                modifier = Modifier.clip(RoundedCornerShape(7.dp)).background(c.danger).padding(horizontal = 8.dp, vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(DesktopGlintIcons.Warning, null, tint = Color.White, modifier = Modifier.size(12.dp))
+                                Text("无审查模式", fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                            }
                         }
                     }
                     Text("${settings.aiModel} · ~$estimatedTokens tokens · 记忆 ${memories.size} 条", fontSize = 11.5.sp, color = c.textSecondary)
@@ -302,20 +302,32 @@ fun DesktopAiView(
                             }
                         )
                     }
-                    OutlinedButton(onClick = {
-                        val compacted = compactNow(session)
-                        onUpdateSession(compacted)
-                        onNotify("已压缩较早对话上下文")
-                    }) { Text("压缩") }
-                    OutlinedButton(onClick = { showMemoryDrawer = !showMemoryDrawer }) { Text("记忆") }
-                    TextButton(onClick = {
-                        onUpdateSession(DesktopSessionState())
-                        onNotify("已清空对话")
-                    }) { Text("清空") }
+                    DesktopIconButton(
+                        icon = DesktopGlintIcons.Compact,
+                        contentDescription = "压缩上下文",
+                        onClick = {
+                            onUpdateSession(compactNow(session))
+                            onNotify("已压缩较早对话上下文")
+                        }
+                    )
+                    DesktopIconButton(
+                        icon = DesktopGlintIcons.Memory,
+                        contentDescription = "切换记忆抽屉",
+                        tint = if (showMemoryDrawer) c.accent else c.textPrimary,
+                        onClick = { showMemoryDrawer = !showMemoryDrawer }
+                    )
+                    DesktopIconButton(
+                        icon = DesktopGlintIcons.Trash,
+                        contentDescription = "清空对话",
+                        tint = c.textSecondary,
+                        onClick = {
+                            onUpdateSession(DesktopSessionState())
+                            onNotify("已清空对话")
+                        }
+                    )
                 }
             }
 
-            // Messages List
             DesktopCard(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 LazyColumn(
                     state = listState,
@@ -326,9 +338,9 @@ fun DesktopAiView(
                         item {
                             Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Text("琉课桌面 AI 助手（Pi / Harness 风格）", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = c.textPrimary)
-                                Text("• 支持管理课表/待办/调休与冲突检查", fontSize = 12.5.sp, color = c.textSecondary)
-                                Text("• 支持工作区文件读写、搜索、打开文件/链接与本地终端命令", fontSize = 12.5.sp, color = c.textSecondary)
-                                Text("• 可随时在上方切换审查策略：智能风险审查 / 全部手动审查 / 无审查模式", fontSize = 12.5.sp, color = c.textSecondary)
+                                Text("• 管理课表 / 待办 / 放假调休与排课冲突检查", fontSize = 12.5.sp, color = c.textSecondary)
+                                Text("• 读写与搜索工作区文件、调用系统打开文件/链接、执行终端命令", fontSize = 12.5.sp, color = c.textSecondary)
+                                Text("• 顶部可随时切换审查策略：智能风险审查 / 全部手动审查 / 无审查模式", fontSize = 12.5.sp, color = c.textSecondary)
                             }
                         }
                     }
@@ -339,7 +351,7 @@ fun DesktopAiView(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(10.dp))
-                                    .background(c.subtle)
+                                    .background(c.subtle.copy(alpha = 0.72f))
                                     .padding(10.dp)
                             ) {
                                 Text("历史摘要：\n${session.rollingSummary}", fontSize = 11.5.sp, color = c.textSecondary)
@@ -352,7 +364,7 @@ fun DesktopAiView(
                             "user" -> Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                                 Box(
                                     modifier = Modifier
-                                        .clip(RoundedCornerShape(14.dp))
+                                        .clip(RoundedCornerShape(14.dp, 14.dp, 4.dp, 14.dp))
                                         .background(c.accent)
                                         .padding(horizontal = 14.dp, vertical = 9.dp)
                                 ) {
@@ -364,9 +376,9 @@ fun DesktopAiView(
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clip(RoundedCornerShape(10.dp))
+                                        .clip(RoundedCornerShape(11.dp))
                                         .background(badgeColor.copy(alpha = 0.08f))
-                                        .border(0.8.dp, badgeColor.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
+                                        .border(0.8.dp, badgeColor.copy(alpha = 0.35f), RoundedCornerShape(11.dp))
                                         .padding(10.dp)
                                 ) {
                                     Text(
@@ -387,8 +399,8 @@ fun DesktopAiView(
                                 Row(modifier = Modifier.fillMaxWidth()) {
                                     Box(
                                         modifier = Modifier
-                                            .clip(RoundedCornerShape(14.dp))
-                                            .background(c.subtle)
+                                            .clip(RoundedCornerShape(14.dp, 14.dp, 14.dp, 4.dp))
+                                            .background(c.subtle.copy(alpha = 0.78f))
                                             .padding(horizontal = 14.dp, vertical = 10.dp)
                                     ) {
                                         Text(msg.text, color = c.textPrimary, fontSize = 13.5.sp)
@@ -406,7 +418,6 @@ fun DesktopAiView(
                 }
             }
 
-            // Live Approval Card
             pendingApproval?.let { req ->
                 val riskColor = when (req.assessment.level) {
                     ToolRiskLevel.HIGH_RISK -> c.danger
@@ -415,16 +426,13 @@ fun DesktopAiView(
                 }
                 DesktopCard(
                     backgroundColor = riskColor.copy(alpha = 0.08f),
-                    borderColor = riskColor
+                    borderColor = riskColor,
+                    cornerRadius = 14.dp
                 ) {
                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = "[${req.assessment.level.label}]",
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = riskColor
-                            )
+                        Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(DesktopGlintIcons.Shield, null, tint = riskColor, modifier = Modifier.size(18.dp))
+                            Text("[${req.assessment.level.label}]", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = riskColor)
                             Text("请求执行：${req.call.name}", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = c.textPrimary)
                         }
                         Text("原因：${req.assessment.reason}", fontSize = 12.sp, color = c.textSecondary)
@@ -436,46 +444,65 @@ fun DesktopAiView(
                             modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(c.card).padding(8.dp)
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Button(
-                                onClick = { req.decision.complete(true) },
-                                colors = ButtonDefaults.buttonColors(containerColor = riskColor)
-                            ) { Text("允许执行") }
-                            OutlinedButton(onClick = { req.decision.complete(false) }) { Text("拒绝") }
+                            DesktopPrimaryButton(
+                                text = "允许执行",
+                                icon = DesktopGlintIcons.Check,
+                                containerColor = riskColor,
+                                onClick = { req.decision.complete(true) }
+                            )
+                            DesktopGhostButton(
+                                text = "拒绝",
+                                icon = DesktopGlintIcons.Close,
+                                onClick = { req.decision.complete(false) }
+                            )
                         }
                     }
                 }
             }
 
-            // Input Row
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(
                     value = input,
                     onValueChange = { input = it },
                     placeholder = { Text("输入指令（例如：检查我这周课表冲突 / 列出工作区文件 / 记录明天要交高数作业）...") },
                     maxLines = 4,
+                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.weight(1f)
                 )
-                Button(
+                DesktopPrimaryButton(
+                    text = "发送",
+                    icon = DesktopGlintIcons.Send,
                     enabled = !busy && input.isNotBlank(),
-                    onClick = { runAgentLoop(input) },
-                    modifier = Modifier.height(50.dp)
-                ) { Text("发送") }
+                    modifier = Modifier.height(48.dp),
+                    onClick = { runAgentLoop(input) }
+                )
             }
         }
 
         if (showMemoryDrawer) {
             DesktopCard(modifier = Modifier.width(270.dp).fillMaxHeight()) {
                 Column(modifier = Modifier.fillMaxSize().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("长期记忆 (${memories.size})", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = c.textPrimary)
-                    HorizontalDivider(color = c.border)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Icon(DesktopGlintIcons.Memory, null, tint = c.accent, modifier = Modifier.size(17.dp))
+                        Text("长期记忆 (${memories.size})", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = c.textPrimary)
+                    }
+                    HorizontalDivider(color = c.border.copy(alpha = 0.6f))
                     LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         items(memories, key = { it.id }) { m ->
-                            DesktopCard(cornerRadius = 10.dp, backgroundColor = c.subtle) {
-                                Column(modifier = Modifier.padding(9.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                    Text("[${m.tag}] ${m.content}", fontSize = 12.sp, color = c.textPrimary)
-                                    TextButton(onClick = { onUpdateMemories(memories.filterNot { it.id == m.id }) }) {
-                                        Text("删除", fontSize = 11.sp, color = c.danger)
-                                    }
+                            DesktopCard(cornerRadius = 10.dp, backgroundColor = c.subtle.copy(alpha = 0.68f)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(9.dp),
+                                    verticalAlignment = Alignment.Top,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text("[${m.tag}] ${m.content}", fontSize = 12.sp, color = c.textPrimary, modifier = Modifier.weight(1f))
+                                    DesktopIconButton(
+                                        icon = DesktopGlintIcons.Trash,
+                                        contentDescription = "删除记忆",
+                                        tint = c.danger,
+                                        modifier = Modifier.size(26.dp),
+                                        onClick = { onUpdateMemories(memories.filterNot { it.id == m.id }) }
+                                    )
                                 }
                             }
                         }
@@ -494,13 +521,14 @@ fun DesktopAiView(
                 TextButton(onClick = { showUnrestrictedWarning = false }) { Text("取消") }
             },
             confirmButton = {
-                Button(
-                    colors = ButtonDefaults.buttonColors(containerColor = c.danger),
+                DesktopPrimaryButton(
+                    text = "我已知晓风险，开启",
+                    containerColor = c.danger,
                     onClick = {
                         showUnrestrictedWarning = false
                         onUpdateSettings(settings.copy(reviewPolicy = AiReviewPolicy.NONE_UNRESTRICTED))
                     }
-                ) { Text("我已知晓风险，开启") }
+                )
             }
         )
     }
