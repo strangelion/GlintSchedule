@@ -91,6 +91,9 @@ data class CourseTaskEntity(
     val isRecurring: Boolean = false,
     val completed: Boolean = false,
     val targetDateEpochDay: Long? = null,
+    val photoPath: String? = null,
+    val remindBeforeNextClass: Boolean = true,
+    val customReminderAtMillis: Long? = null,
     val createdAtMillis: Long = System.currentTimeMillis()
 )
 

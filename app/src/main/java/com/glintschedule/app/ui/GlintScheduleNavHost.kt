@@ -67,9 +67,12 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.glintschedule.app.ShortcutLaunchRequest
 import com.glintschedule.app.data.prefs.MotionPreset
 import com.glintschedule.app.data.prefs.ThemePrefs
+import com.glintschedule.app.engine.ScheduleCalculator
 import com.glintschedule.app.ui.ai.AiAssistantScreen
+import com.glintschedule.app.ui.ai.AiPhotoHandoff
 import com.glintschedule.app.ui.ai.AiSettingsScreen
 import com.glintschedule.app.ui.automation.AutomationScreen
 import com.glintschedule.app.ui.editor.BatchEditScreen
@@ -86,6 +89,7 @@ import com.glintschedule.app.ui.settings.PermissionDoctorScreen
 import com.glintschedule.app.ui.settings.SectionTimeEditorScreen
 import com.glintschedule.app.ui.settings.SemesterManageSettingsScreen
 import com.glintschedule.app.ui.settings.SettingsScreen
+import com.glintschedule.app.ui.tasks.QuickHomeworkComposerSheet
 import com.glintschedule.app.ui.tasks.TasksScreen
 import com.glintschedule.app.ui.theme.GlintIcons
 import com.glintschedule.app.ui.theme.LocalBackdropLayer
@@ -101,6 +105,11 @@ import com.glintschedule.app.ui.theme.PureNavigationRail
 import com.glintschedule.app.ui.theme.WindowLayoutClass
 import com.glintschedule.app.ui.theme.WindowLayoutInfo
 import com.glintschedule.app.util.AppShortcutHelper
+import com.glintschedule.app.util.ClassRelation
+import com.glintschedule.app.util.TaskPhotoStore
+import java.io.File
+import java.time.LocalDate
+import java.time.LocalDateTime
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
 import kotlinx.coroutines.Dispatchers
@@ -124,7 +133,7 @@ private val topLevelTabOrder = mapOf(
 @Composable
 fun GlintScheduleNavHost(
     viewModel: MainViewModel,
-    shortcutAction: String? = null,
+    shortcutRequest: ShortcutLaunchRequest? = null,
     onShortcutConsumed: () -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -135,6 +144,93 @@ fun GlintScheduleNavHost(
 
     var pendingImportPayload by remember { mutableStateOf<Pair<String, String>?>(null) }
     var forceTodayTrigger by remember { mutableStateOf(0) }
+
+    // Global Quick Homework / Instant Blackboard Photo Composer state
+    var quickComposerVisible by remember { mutableStateOf(false) }
+    var quickCourseId by remember { mutableStateOf<Long?>(null) }
+    var quickCourseBadge by remember { mutableStateOf<String?>(null) }
+    var quickPhotoPath by remember { mutableStateOf<String?>(null) }
+    var pendingCaptureFile by remember { mutableStateOf<File?>(null) }
+
+    fun resolveLiveMatch() = AppShortcutHelper.resolveRelevantClass(
+        ScheduleCalculator.getClassesForDate(
+            LocalDate.now(),
+            state.semesterConfig,
+            state.courses,
+            state.sectionTimes,
+            state.exceptions,
+            state.daySwaps
+        ),
+        LocalDateTime.now()
+    )
+
+    val cameraLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.TakePicture()
+    ) { saved ->
+        val file = pendingCaptureFile
+        pendingCaptureFile = null
+        if (saved && file != null) {
+            scope.launch {
+                val ok = withContext(Dispatchers.IO) { TaskPhotoStore.compressCapturedFile(file) }
+                if (ok) {
+                    val prev = quickPhotoPath
+                    if (prev != null && prev != file.absolutePath) {
+                        TaskPhotoStore.deletePhoto(context, prev)
+                    }
+                    quickPhotoPath = file.absolutePath
+                    quickComposerVisible = true
+                } else {
+                    Toast.makeText(context, "未获取到照片，请重试", Toast.LENGTH_SHORT).show()
+                }
+            }
+        } else {
+            file?.let { runCatching { it.delete() } }
+        }
+    }
+
+    val galleryHomeworkLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.GetContent()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val path = withContext(Dispatchers.IO) { TaskPhotoStore.copyFromGalleryUri(context, uri) }
+                if (path != null) {
+                    val prev = quickPhotoPath
+                    if (prev != null && prev != path) TaskPhotoStore.deletePhoto(context, prev)
+                    quickPhotoPath = path
+                } else {
+                    Toast.makeText(context, "图片读取失败", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
+    fun launchHomeworkCamera() {
+        runCatching {
+            val (file, uri) = TaskPhotoStore.createCaptureTarget(context)
+            pendingCaptureFile = file
+            cameraLauncher.launch(uri)
+        }.onFailure {
+            pendingCaptureFile = null
+            Toast.makeText(context, "无法调用系统相机", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    fun openQuickHomeworkComposer(courseId: Long?, launchCameraFirst: Boolean, badgeOverride: String? = null) {
+        val targetId = courseId?.takeIf { it > 0L }
+        val badge = badgeOverride ?: if (targetId != null) {
+            val name = state.courses.firstOrNull { it.course.id == targetId }?.course?.name
+            name?.let { "已关联课程：$it" }
+        } else null
+        quickCourseId = targetId
+        quickCourseBadge = badge
+        quickPhotoPath = null
+        if (launchCameraFirst) {
+            launchHomeworkCamera()
+        } else {
+            quickComposerVisible = true
+        }
+    }
 
     LaunchedEffect(Unit) {
         viewModel.toastEvents.collect { msg ->
@@ -154,9 +250,9 @@ fun GlintScheduleNavHost(
         }
     }
 
-    LaunchedEffect(shortcutAction) {
-        val action = shortcutAction ?: return@LaunchedEffect
-        when (action) {
+    LaunchedEffect(shortcutRequest?.triggerId) {
+        val req = shortcutRequest ?: return@LaunchedEffect
+        when (req.action) {
             AppShortcutHelper.ACTION_TODAY -> {
                 forceTodayTrigger++
                 navController.navigate("schedule") {
@@ -178,6 +274,30 @@ fun GlintScheduleNavHost(
                     popUpTo("schedule") { saveState = true }
                     launchSingleTop = true
                 }
+            }
+            AppShortcutHelper.ACTION_QUICK_HOMEWORK -> {
+                val live = resolveLiveMatch()
+                val cid = req.courseId ?: live?.instance?.course?.id?.takeIf { it > 0L }
+                val cName = req.courseName ?: live?.instance?.course?.name
+                val badge = when {
+                    cName == null -> null
+                    live?.relation == ClassRelation.ONGOING -> "正在上课：$cName"
+                    live?.relation == ClassRelation.JUST_ENDED -> "刚刚下课：$cName"
+                    else -> "已关联：$cName"
+                }
+                openQuickHomeworkComposer(cid, launchCameraFirst = false, badgeOverride = badge)
+            }
+            AppShortcutHelper.ACTION_SNAP_HOMEWORK_PHOTO -> {
+                val live = resolveLiveMatch()
+                val cid = req.courseId ?: live?.instance?.course?.id?.takeIf { it > 0L }
+                val cName = req.courseName ?: live?.instance?.course?.name
+                val badge = when {
+                    cName == null -> null
+                    live?.relation == ClassRelation.ONGOING -> "正在上课：$cName"
+                    live?.relation == ClassRelation.JUST_ENDED -> "刚刚下课：$cName"
+                    else -> "已关联：$cName"
+                }
+                openQuickHomeworkComposer(cid, launchCameraFirst = true, badgeOverride = badge)
             }
         }
         onShortcutConsumed()
@@ -462,15 +582,26 @@ fun GlintScheduleNavHost(
                             onOpenAppearance = { navController.navigate("settings_appearance") },
                             onLaunchApp = { pkg ->
                                 if (!viewModel.container.automationExecutor.launchOrUnfreezeApp(pkg)) {
-                                    Toast.makeText(context, "未找到该应用或雹未能解冻启动", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, "未找到该应用或冻结工具未能解冻启动", Toast.LENGTH_SHORT).show()
                                 }
+                            },
+                            onQuickAddHomework = { cid, cameraFirst ->
+                                openQuickHomeworkComposer(cid, launchCameraFirst = cameraFirst)
                             }
                         )
                     }
                     composable("tasks") {
                         TasksScreen(
                             state = state,
-                            onAddTask = viewModel::addTask,
+                            onOpenQuickComposer = { cid, cameraFirst ->
+                                openQuickHomeworkComposer(cid, launchCameraFirst = cameraFirst)
+                            },
+                            onAskAiWithPhoto = { path, cName ->
+                                val hint = if (cName.isNotBlank()) "这是「$cName」的板书/作业照片，请帮我识别内容并整理成待办作业。"
+                                else "请帮我识别这张板书/作业照片里的内容，并整理成待办或课程提醒。"
+                                AiPhotoHandoff.offer(path, hint)
+                                navController.navigate("ai_assistant") { launchSingleTop = true }
+                            },
                             onToggleTask = viewModel::toggleTaskCompleted,
                             onDeleteTask = viewModel::deleteTask,
                             onDeleteCompleted = viewModel::deleteCompletedTasks
@@ -681,6 +812,46 @@ fun GlintScheduleNavHost(
             }
         }
     }
+    }
+
+    if (quickComposerVisible) {
+        QuickHomeworkComposerSheet(
+            courses = state.courses,
+            initialCourseId = quickCourseId,
+            initialCourseBadge = quickCourseBadge,
+            photoPath = quickPhotoPath,
+            onCapturePhoto = { launchHomeworkCamera() },
+            onPickGalleryPhoto = { galleryHomeworkLauncher.launch("image/*") },
+            onRemovePhoto = {
+                quickPhotoPath?.let { TaskPhotoStore.deletePhoto(context, it) }
+                quickPhotoPath = null
+            },
+            onAskAiWithPhoto = { path, cName ->
+                quickComposerVisible = false
+                val hint = if (cName.isNotBlank()) "这是「$cName」的板书/作业照片，请帮我识别并整理成待办作业。"
+                else "请帮我识别这张板书/作业照片并整理成待办事项。"
+                AiPhotoHandoff.offer(path, hint)
+                navController.navigate("ai_assistant") { launchSingleTop = true }
+            },
+            onDismiss = {
+                quickPhotoPath?.let { TaskPhotoStore.deletePhoto(context, it) }
+                quickPhotoPath = null
+                quickComposerVisible = false
+            },
+            onSave = { cid, title, phase, recurring, path, remindNext, customMs ->
+                viewModel.addTask(
+                    courseId = cid,
+                    title = title,
+                    phase = phase,
+                    isRecurring = recurring,
+                    photoPath = path,
+                    remindBeforeNextClass = remindNext,
+                    customReminderAtMillis = customMs
+                )
+                quickPhotoPath = null
+                quickComposerVisible = false
+            }
+        )
     }
 
     pendingImportPayload?.let { (type, content) ->

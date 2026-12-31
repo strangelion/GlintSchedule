@@ -34,9 +34,33 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
+import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.io.File
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicLong
+
+/** One-shot handoff carrier for jumping from a homework photo into AI Assistant with photo attached. */
+object AiPhotoHandoff {
+    @Volatile var photoPath: String? = null
+    @Volatile var suggestedPrompt: String? = null
+
+    fun offer(path: String, prompt: String) {
+        photoPath = path
+        suggestedPrompt = prompt
+    }
+
+    fun consume(): Pair<String, String>? {
+        val p = photoPath ?: return null
+        val prompt = suggestedPrompt.orEmpty()
+        photoPath = null
+        suggestedPrompt = null
+        return p to prompt
+    }
+}
 
 data class AiToolChip(
     val name: String,
@@ -183,6 +207,25 @@ class AiAssistantViewModel(application: Application) : AndroidViewModel(applicat
                     testConnectionOk = false
                 )
             }
+        }
+    }
+
+    fun attachLocalPhotoFile(path: String) {
+        viewModelScope.launch {
+            ImageAttachmentEncoder.encodeFile(File(path))
+                .onSuccess { encoded ->
+                    _uiState.value = _uiState.value.copy(pendingImage = encoded)
+                }
+                .onFailure { err ->
+                    _uiState.value = _uiState.value.copy(
+                        messages = _uiState.value.messages + AiChatBubble(
+                            id = nextId.incrementAndGet(),
+                            isUser = false,
+                            text = "无法读取作业照片：${err.message}",
+                            isError = true
+                        )
+                    )
+                }
         }
     }
 

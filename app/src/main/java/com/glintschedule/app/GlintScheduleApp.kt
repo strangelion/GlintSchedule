@@ -17,6 +17,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 class AppContainer(context: Context) {
+    val appContext: Context = context.applicationContext
     val database: GlintScheduleDatabase = GlintScheduleDatabase.getInstance(context)
     val snapshotStore: SystemSnapshotStore = SystemSnapshotStore(context)
     val notificationHelper: NotificationHelper = NotificationHelper(context)

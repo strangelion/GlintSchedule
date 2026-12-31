@@ -13,15 +13,26 @@ import androidx.core.graphics.drawable.IconCompat
 import com.glintschedule.app.GlintScheduleApp
 import com.glintschedule.app.MainActivity
 import com.glintschedule.app.R
+import com.glintschedule.app.engine.ResolvedClassInstance
 import com.glintschedule.app.engine.ScheduleCalculator
 import kotlinx.coroutines.runBlocking
 import java.time.LocalDate
 import java.time.LocalDateTime
-import java.time.format.DateTimeFormatter
+
+enum class ClassRelation {
+    ONGOING,
+    JUST_ENDED,
+    UPCOMING
+}
+
+data class RelevantClassMatch(
+    val instance: ResolvedClassInstance,
+    val relation: ClassRelation
+)
 
 /**
- * Manages cross-brand dynamic launcher long-press shortcuts and OEM desktop shortcut permissions
- * (e.g., Xiaomi HyperOS / MIUI OP_INSTALL_SHORTCUT = 10017) required for in-app widget pinning.
+ * Manages cross-brand dynamic launcher long-press shortcuts (context-aware quick homework
+ * and instant blackboard/homework photo capture) and OEM desktop shortcut permissions.
  */
 object AppShortcutHelper {
     const val ACTION_TODAY = "com.glintschedule.app.SHORTCUT_TODAY"
@@ -29,15 +40,43 @@ object AppShortcutHelper {
     const val ACTION_IMPORT = "com.glintschedule.app.SHORTCUT_IMPORT"
     const val ACTION_EXCEPTIONS = "com.glintschedule.app.SHORTCUT_EXCEPTIONS"
     const val ACTION_TASKS = "com.glintschedule.app.SHORTCUT_TASKS"
+    const val ACTION_QUICK_HOMEWORK = "com.glintschedule.app.SHORTCUT_QUICK_HOMEWORK"
+    const val ACTION_SNAP_HOMEWORK_PHOTO = "com.glintschedule.app.SHORTCUT_SNAP_HOMEWORK_PHOTO"
 
-    private const val ID_DYNAMIC_NEXT = "dynamic_next_class"
+    const val EXTRA_COURSE_ID = "shortcut_course_id"
+    const val EXTRA_COURSE_NAME = "shortcut_course_name"
+
+    private const val ID_DYNAMIC_HOMEWORK = "dynamic_quick_homework"
+    private const val ID_DYNAMIC_CAMERA = "dynamic_snap_photo"
     private const val MIUI_OP_INSTALL_SHORTCUT = 10017
-    private val timeFmt = DateTimeFormatter.ofPattern("HH:mm")
 
     /**
-     * Checks whether the system allows creating desktop shortcuts / pinning widgets from inside the app.
-     * Returns `true`/`false` on Xiaomi/Redmi/POCO (HyperOS/MIUI), or `null` when OEM exposes no AppOp check.
+     * Resolves the most contextually relevant class for quick homework / photo capture:
+     * 1. Ongoing class right now
+     * 2. Class that just ended within [postClassGraceMinutes]
+     * 3. Next upcoming class today
      */
+    internal fun resolveRelevantClass(
+        classes: List<ResolvedClassInstance>,
+        now: LocalDateTime,
+        postClassGraceMinutes: Long = 25L
+    ): RelevantClassMatch? {
+        val ongoing = classes.firstOrNull { !now.isBefore(it.startDateTime) && !now.isAfter(it.endDateTime) }
+        if (ongoing != null) return RelevantClassMatch(ongoing, ClassRelation.ONGOING)
+
+        val justEnded = classes
+            .filter { now.isAfter(it.endDateTime) && !now.isAfter(it.endDateTime.plusMinutes(postClassGraceMinutes)) }
+            .maxByOrNull { it.endDateTime }
+        if (justEnded != null) return RelevantClassMatch(justEnded, ClassRelation.JUST_ENDED)
+
+        val upcoming = classes
+            .filter { now.isBefore(it.startDateTime) }
+            .minByOrNull { it.startDateTime }
+        if (upcoming != null) return RelevantClassMatch(upcoming, ClassRelation.UPCOMING)
+
+        return null
+    }
+
     fun isDesktopShortcutPermissionGranted(context: Context): Boolean? {
         val m = Build.MANUFACTURER.lowercase()
         val isXiaomi = m.contains("xiaomi") || m.contains("redmi") || m.contains("poco")
@@ -55,7 +94,6 @@ object AppShortcutHelper {
         }.getOrNull()
     }
 
-    /** Opens the OEM permission editor (Xiaomi HyperOS/MIUI) or standard App Info settings. */
     fun openDesktopShortcutPermissionSettings(context: Context) {
         val candidates = listOf(
             Intent("miui.intent.action.APP_PERM_EDITOR").apply {
@@ -93,43 +131,58 @@ object AppShortcutHelper {
                 ScheduleCalculator.getClassesForDate(today, cfg, courses, times, exceptions, daySwaps)
             }
 
-            val ongoing = classes.firstOrNull { !now.isBefore(it.startDateTime) && !now.isAfter(it.endDateTime) }
-            val next = classes.firstOrNull { now.isBefore(it.startDateTime) }
-            val target = ongoing ?: next
+            val match = resolveRelevantClass(classes, now)
+            val courseId = match?.instance?.course?.id?.takeIf { it > 0L }
+            val courseName = match?.instance?.course?.name
+            val shortName = courseName?.take(5)
 
-            val shortcut = if (target != null) {
-                val prefix = if (ongoing != null) "上课中" else "下节"
-                val shortName = target.course.name.take(5)
-                val loc = if (target.effectiveLocation.isNotBlank()) " · ${target.effectiveLocation}" else ""
-                val longText = "${target.startDateTime.format(timeFmt)}-${target.endDateTime.format(timeFmt)} ${target.course.name}$loc"
-                ShortcutInfoCompat.Builder(context, ID_DYNAMIC_NEXT)
-                    .setShortLabel("$prefix·$shortName")
-                    .setLongLabel(longText)
-                    .setIcon(IconCompat.createWithResource(context, R.drawable.ic_shortcut_today))
-                    .setRank(0)
-                    .setIntent(
-                        Intent(context, MainActivity::class.java).apply {
-                            action = ACTION_TODAY
-                            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-                        }
-                    )
-                    .build()
-            } else {
-                ShortcutInfoCompat.Builder(context, ID_DYNAMIC_NEXT)
-                    .setShortLabel("清单与作业")
-                    .setLongLabel("查看待办事项与课后作业")
-                    .setIcon(IconCompat.createWithResource(context, R.drawable.ic_shortcut_today))
-                    .setRank(0)
-                    .setIntent(
-                        Intent(context, MainActivity::class.java).apply {
-                            action = ACTION_TASKS
-                            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-                        }
-                    )
-                    .build()
+            val hwShort = when (match?.relation) {
+                ClassRelation.ONGOING -> "记作业·$shortName"
+                ClassRelation.JUST_ENDED -> "补作业·$shortName"
+                ClassRelation.UPCOMING -> "记待办·$shortName"
+                null -> "速记作业"
+            }
+            val hwLong = when (match?.relation) {
+                ClassRelation.ONGOING -> "为当前课程「$courseName」快速记作业"
+                ClassRelation.JUST_ENDED -> "为刚结束的「$courseName」记录课后作业"
+                ClassRelation.UPCOMING -> "为下节课「$courseName」添加准备/作业"
+                null -> "快速记录作业或待办"
             }
 
-            ShortcutManagerCompat.setDynamicShortcuts(context, listOf(shortcut))
+            val camShort = if (shortName != null) "拍板书·$shortName" else "拍照记作业"
+            val camLong = if (courseName != null) "立刻拍照并绑定到「$courseName」" else "立刻拍照记录板书或作业"
+
+            val hwShortcut = ShortcutInfoCompat.Builder(context, ID_DYNAMIC_HOMEWORK)
+                .setShortLabel(hwShort)
+                .setLongLabel(hwLong)
+                .setIcon(IconCompat.createWithResource(context, R.drawable.ic_shortcut_homework))
+                .setRank(0)
+                .setIntent(
+                    Intent(context, MainActivity::class.java).apply {
+                        action = ACTION_QUICK_HOMEWORK
+                        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                        if (courseId != null) putExtra(EXTRA_COURSE_ID, courseId)
+                        if (!courseName.isNullOrBlank()) putExtra(EXTRA_COURSE_NAME, courseName)
+                    }
+                )
+                .build()
+
+            val camShortcut = ShortcutInfoCompat.Builder(context, ID_DYNAMIC_CAMERA)
+                .setShortLabel(camShort)
+                .setLongLabel(camLong)
+                .setIcon(IconCompat.createWithResource(context, R.drawable.ic_shortcut_camera))
+                .setRank(1)
+                .setIntent(
+                    Intent(context, MainActivity::class.java).apply {
+                        action = ACTION_SNAP_HOMEWORK_PHOTO
+                        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                        if (courseId != null) putExtra(EXTRA_COURSE_ID, courseId)
+                        if (!courseName.isNullOrBlank()) putExtra(EXTRA_COURSE_NAME, courseName)
+                    }
+                )
+                .build()
+
+            ShortcutManagerCompat.setDynamicShortcuts(context, listOf(hwShortcut, camShortcut))
         }
     }
 }

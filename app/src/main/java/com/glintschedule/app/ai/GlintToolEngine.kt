@@ -36,7 +36,12 @@ import com.glintschedule.app.model.TriggerTiming
 import com.glintschedule.app.ui.theme.CourseCardStyle
 import com.glintschedule.app.ui.theme.OverlapDisplayMode
 import com.glintschedule.app.ui.theme.ThemeCssCodec
+import com.glintschedule.app.util.TaskPhotoStore
 import com.glintschedule.app.util.WeekMaskUtils
+import java.io.File
+import java.time.Instant
+import java.time.LocalDateTime
+import java.time.ZoneId
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -199,11 +204,14 @@ object GlintToolSchemas {
         ),
         GlintToolSpec(
             name = "list_tasks",
-            description = "查看待办/作业/课前准备清单。",
+            description = "查看待办/作业/课前准备清单（含是否有板书照片、下节课前提醒与定时提醒）。本机应用内 AI 可传 attachPhotoTaskId 直接读取对应照片进行识图分析。",
             isWrite = false,
             isDestructive = false,
             parametersSchema = objectSchema(
-                mapOf("includeCompleted" to boolProp("是否包含已完成待办，默认 false"))
+                mapOf(
+                    "includeCompleted" to boolProp("是否包含已完成待办，默认 false"),
+                    "attachPhotoTaskId" to intProp("可选（仅限本机 AI）：读取指定待办关联的板书/作业照片并附带到当前视觉上下文")
+                )
             )
         ),
         GlintToolSpec(
@@ -381,7 +389,9 @@ object GlintToolSchemas {
                         "提醒阶段：PRE_CLASS / POST_CLASS / GENERAL"
                     ),
                     "isRecurring" to boolProp("是否每次课重复提醒"),
-                    "targetDate" to strProp("可选目标日期 YYYY-MM-DD")
+                    "targetDate" to strProp("可选目标日期 YYYY-MM-DD"),
+                    "remindBeforeNextClass" to boolProp("是否在下次该课前自动提醒"),
+                    "customReminderAt" to strProp("可选定时提醒时间 YYYY-MM-DD HH:mm；传空字符串清除")
                 ),
                 required = listOf("action")
             )
@@ -851,7 +861,7 @@ class GlintToolEngine(
                 "get_schedule_overview" -> getScheduleOverview()
                 "list_courses" -> listCourses(args)
                 "get_classes_for_date" -> getClassesForDate(args)
-                "list_tasks" -> listTasks(args)
+                "list_tasks" -> listTasks(args, caller)
                 "list_exceptions_and_holidays" -> listExceptionsAndHolidays()
                 "get_app_settings" -> getAppSettings()
                 "upsert_course" -> upsertCourse(args)
@@ -1009,10 +1019,14 @@ class GlintToolEngine(
         return ToolExecResult(true, "$date 共 ${classes.size} 节课/考试", data)
     }
 
-    private suspend fun listTasks(args: JsonObject): ToolExecResult {
+    private suspend fun listTasks(args: JsonObject, caller: ToolCaller): ToolExecResult {
+        val attachPhotoTaskId = args.long("attachPhotoTaskId")
         val includeCompleted = args.bool("includeCompleted") ?: false
         val courses = repository.getAllCoursesWithSessions().associateBy { it.course.id }
-        val tasks = repository.getAllTasks().filter { includeCompleted || !it.completed }
+        val allTasks = repository.getAllTasks()
+        val tasks = allTasks.filter { includeCompleted || !it.completed }
+        val fmt = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
+        val zone = ZoneId.systemDefault()
         val arr = buildJsonArray {
             tasks.forEach { t ->
                 add(buildJsonObject {
@@ -1021,6 +1035,11 @@ class GlintToolEngine(
                     put("completed", t.completed)
                     put("triggerPhase", t.triggerPhase)
                     put("isRecurring", t.isRecurring)
+                    put("hasPhoto", !t.photoPath.isNullOrBlank())
+                    put("remindBeforeNextClass", t.remindBeforeNextClass)
+                    t.customReminderAtMillis?.let { ms ->
+                        put("customReminderAt", Instant.ofEpochMilli(ms).atZone(zone).toLocalDateTime().format(fmt))
+                    }
                     t.courseId?.let { cid ->
                         put("courseId", cid)
                         put("courseName", courses[cid]?.course?.name.orEmpty())
@@ -1029,7 +1048,32 @@ class GlintToolEngine(
                 })
             }
         }
-        return ToolExecResult(true, "共 ${tasks.size} 条待办", arr)
+        var attached: EncodedImageAttachment? = null
+        var photoNote = ""
+        if (attachPhotoTaskId != null) {
+            if (caller == ToolCaller.LAN_MCP) {
+                return errorResult("安全拦截：局域网 MCP 禁止读取私有待办照片")
+            }
+            val targetTask = allTasks.firstOrNull { it.id == attachPhotoTaskId }
+                ?: return errorResult("未找到待办 #$attachPhotoTaskId")
+            val rawPath = targetTask.photoPath
+                ?: return errorResult("待办 #$attachPhotoTaskId 没有关联照片")
+            val file = File(rawPath).canonicalFile
+            val allowedDir = TaskPhotoStore.photosDir(context).canonicalFile
+            if (!file.path.startsWith(allowedDir.path) || !file.exists()) {
+                return errorResult("待办照片不存在或已清理")
+            }
+            attached = ImageAttachmentEncoder.encodeFile(file).getOrElse { err ->
+                return errorResult("读取待办照片失败：${err.message}")
+            }
+            photoNote = "，并已附带待办 #$attachPhotoTaskId 的板书/作业照片"
+        }
+        return ToolExecResult(
+            ok = true,
+            summary = "共 ${tasks.size} 条待办$photoNote",
+            dataJson = arr,
+            attachedImage = attached
+        )
     }
 
     private suspend fun listExceptionsAndHolidays(): ToolExecResult {
@@ -1369,13 +1413,21 @@ class GlintToolEngine(
                     it.name.equals(args.str("triggerPhase"), ignoreCase = true)
                 }?.name ?: TaskTriggerPhase.POST_CLASS.name
                 val targetDate = GlintToolSchemas.parseLocalDate(args.str("targetDate"))?.toEpochDay()
+                val customMs = args.str("customReminderAt")?.takeIf { it.isNotBlank() }?.let { raw ->
+                    runCatching {
+                        LocalDateTime.parse(raw.trim(), DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))
+                            .atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+                    }.getOrNull()
+                }
                 val task = CourseTaskEntity(
                     courseId = args.long("courseId"),
                     title = title,
                     triggerPhase = phase,
                     isRecurring = args.bool("isRecurring") ?: false,
                     completed = false,
-                    targetDateEpochDay = targetDate
+                    targetDateEpochDay = targetDate,
+                    remindBeforeNextClass = args.bool("remindBeforeNextClass") ?: (args.long("courseId") != null),
+                    customReminderAtMillis = customMs
                 )
                 val id = repository.saveTask(task)
                 ToolExecResult(true, "已新增待办「$title」", buildJsonObject { put("taskId", id); put("title", title) })

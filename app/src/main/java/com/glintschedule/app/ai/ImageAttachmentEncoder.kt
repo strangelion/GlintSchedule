@@ -10,6 +10,7 @@ import android.util.Base64
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
+import java.io.File
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -51,6 +52,59 @@ object ImageAttachmentEncoder {
                 } ?: throw IllegalArgumentException("图片解码失败")
 
                 val rotated = applyExifOrientation(context, uri, decoded)
+                val scaled = scaleDownIfNeeded(rotated, MAX_EDGE_PX)
+                if (scaled !== rotated && rotated !== decoded) rotated.recycle()
+                if (rotated !== decoded) decoded.recycle()
+
+                val out = ByteArrayOutputStream()
+                scaled.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, out)
+                val bytes = out.toByteArray()
+                val w = scaled.width
+                val h = scaled.height
+                scaled.recycle()
+
+                EncodedImageAttachment(
+                    base64Jpeg = Base64.encodeToString(bytes, Base64.NO_WRAP),
+                    jpegBytes = bytes,
+                    width = w,
+                    height = h
+                )
+            }
+        }
+
+    suspend fun encodeFile(file: File): Result<EncodedImageAttachment> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                if (!file.exists() || file.length() <= 0L) {
+                    throw IllegalArgumentException("照片文件不存在或为空")
+                }
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeFile(file.absolutePath, bounds)
+                val srcW = bounds.outWidth
+                val srcH = bounds.outHeight
+                if (srcW <= 0 || srcH <= 0) {
+                    throw IllegalArgumentException("无法读取照片尺寸")
+                }
+                var sample = 1
+                while (max(srcW, srcH) / sample > MAX_EDGE_PX * 2) {
+                    sample *= 2
+                }
+                val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+                val decoded = BitmapFactory.decodeFile(file.absolutePath, opts)
+                    ?: throw IllegalArgumentException("照片解码失败")
+                val orientation = runCatching {
+                    ExifInterface(file.absolutePath).getAttributeInt(
+                        ExifInterface.TAG_ORIENTATION,
+                        ExifInterface.ORIENTATION_NORMAL
+                    )
+                }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
+                val matrix = Matrix()
+                val rotated = when (orientation) {
+                    ExifInterface.ORIENTATION_ROTATE_90 -> { matrix.postRotate(90f); Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, matrix, true) }
+                    ExifInterface.ORIENTATION_ROTATE_180 -> { matrix.postRotate(180f); Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, matrix, true) }
+                    ExifInterface.ORIENTATION_ROTATE_270 -> { matrix.postRotate(270f); Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, matrix, true) }
+                    else -> decoded
+                }
                 val scaled = scaleDownIfNeeded(rotated, MAX_EDGE_PX)
                 if (scaled !== rotated && rotated !== decoded) rotated.recycle()
                 if (rotated !== decoded) decoded.recycle()

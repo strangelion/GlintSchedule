@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.glintschedule.app.model.PostClassActionConfig
 import com.glintschedule.app.model.PreClassActionConfig
@@ -24,7 +25,7 @@ import kotlinx.serialization.json.Json
         CourseExceptionEntity::class,
         DaySwapEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class GlintScheduleDatabase : RoomDatabase() {
@@ -75,13 +76,22 @@ abstract class GlintScheduleDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE course_tasks ADD COLUMN photoPath TEXT")
+                db.execSQL("ALTER TABLE course_tasks ADD COLUMN remindBeforeNextClass INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE course_tasks ADD COLUMN customReminderAtMillis INTEGER")
+            }
+        }
+
         private fun buildDatabase(context: Context): GlintScheduleDatabase {
             lateinit var db: GlintScheduleDatabase
             db = Room.databaseBuilder(
                 context,
                 GlintScheduleDatabase::class.java,
                 "glint_schedule.db"
-            ).fallbackToDestructiveMigration(dropAllTables = true)
+            ).addMigrations(MIGRATION_2_3)
+                .fallbackToDestructiveMigration(dropAllTables = true)
                 .addCallback(object : Callback() {
                 override fun onCreate(sqlDb: SupportSQLiteDatabase) {
                     super.onCreate(sqlDb)

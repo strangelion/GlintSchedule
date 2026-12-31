@@ -942,4 +942,28 @@ object GlintIcons {
             }
         }
     }
+
+    val Camera: ImageVector by lazy {
+        lineIcon("Camera") {
+            strokePath {
+                moveTo(4f, 8.2f)
+                lineTo(7.4f, 8.2f)
+                lineTo(9.2f, 5.5f)
+                lineTo(14.8f, 5.5f)
+                lineTo(16.6f, 8.2f)
+                lineTo(20f, 8.2f)
+                quadTo(21.4f, 8.2f, 21.4f, 9.6f)
+                lineTo(21.4f, 18.2f)
+                quadTo(21.4f, 19.6f, 20f, 19.6f)
+                lineTo(4f, 19.6f)
+                quadTo(2.6f, 19.6f, 2.6f, 18.2f)
+                lineTo(2.6f, 9.6f)
+                quadTo(2.6f, 8.2f, 4f, 8.2f)
+                close()
+                moveTo(15.4f, 13.7f)
+                arcTo(3.4f, 3.4f, 0f, isMoreThanHalf = true, isPositiveArc = true, 8.6f, 13.7f)
+                arcTo(3.4f, 3.4f, 0f, isMoreThanHalf = true, isPositiveArc = true, 15.4f, 13.7f)
+            }
+        }
+    }
 }

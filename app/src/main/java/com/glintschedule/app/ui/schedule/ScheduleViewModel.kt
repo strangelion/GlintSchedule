@@ -23,6 +23,7 @@ import com.glintschedule.app.importer.ImportResult
 import com.glintschedule.app.model.PostClassActionConfig
 import com.glintschedule.app.model.PreClassActionConfig
 import com.glintschedule.app.model.TaskTriggerPhase
+import com.glintschedule.app.util.TaskPhotoStore
 import com.glintschedule.app.util.WeekMaskUtils
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -251,7 +252,15 @@ class MainViewModel(val container: AppContainer) : ViewModel() {
         }
     }
 
-    fun addTask(courseId: Long?, title: String, phase: TaskTriggerPhase, isRecurring: Boolean) {
+    fun addTask(
+        courseId: Long?,
+        title: String,
+        phase: TaskTriggerPhase,
+        isRecurring: Boolean,
+        photoPath: String? = null,
+        remindBeforeNextClass: Boolean = true,
+        customReminderAtMillis: Long? = null
+    ) {
         if (title.isBlank()) return
         viewModelScope.launch {
             repo.saveTask(
@@ -260,10 +269,18 @@ class MainViewModel(val container: AppContainer) : ViewModel() {
                     title = title.trim(),
                     triggerPhase = phase.name,
                     isRecurring = isRecurring,
-                    targetDateEpochDay = LocalDate.now().toEpochDay()
+                    targetDateEpochDay = LocalDate.now().toEpochDay(),
+                    photoPath = photoPath,
+                    remindBeforeNextClass = remindBeforeNextClass,
+                    customReminderAtMillis = customReminderAtMillis
                 )
             )
-            emitMessage("已添加待办")
+            val msg = when {
+                customReminderAtMillis != null -> "已添加待办并设定定时提醒"
+                photoPath != null -> "已保存带照片的作业待办"
+                else -> "已添加待办"
+            }
+            emitMessage(msg)
         }
     }
 
@@ -275,12 +292,16 @@ class MainViewModel(val container: AppContainer) : ViewModel() {
 
     fun deleteTask(task: CourseTaskEntity) {
         viewModelScope.launch {
+            TaskPhotoStore.deletePhoto(container.appContext, task.photoPath)
             repo.deleteTask(task)
         }
     }
 
     fun deleteCompletedTasks() {
         viewModelScope.launch {
+            repo.getAllTasks().filter { it.completed }.forEach {
+                TaskPhotoStore.deletePhoto(container.appContext, it.photoPath)
+            }
             repo.deleteCompletedTasks()
             emitMessage("已清理已完成待办")
         }

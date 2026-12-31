@@ -124,7 +124,8 @@ fun ScheduleScreen(
     onOpenExceptionManager: () -> Unit,
     onOpenSectionTimes: () -> Unit,
     onOpenAppearance: () -> Unit,
-    onLaunchApp: (String) -> Unit
+    onLaunchApp: (String) -> Unit,
+    onQuickAddHomework: (courseId: Long?, launchCameraFirst: Boolean) -> Unit = { _, _ -> }
 ) {
     val context = LocalContext.current
     val colors = LocalPureColors.current
@@ -406,6 +407,10 @@ fun ScheduleScreen(
                                 if (inst.course.id > 0L) onEditCourse(inst.course.id)
                                 else onOpenExceptionManager()
                             },
+                            onQuickAddHomework = { inst, cameraFirst ->
+                                selectedInstance = null
+                                onQuickAddHomework(inst.course.id.takeIf { it > 0L }, cameraFirst)
+                            },
                             onDelete = { inst ->
                                 val id = inst.course.id
                                 selectedInstance = null
@@ -613,6 +618,10 @@ fun ScheduleScreen(
                     selectedInstance = null
                     if (inst.course.id > 0L) onEditCourse(inst.course.id)
                     else onOpenExceptionManager()
+                },
+                onQuickAddHomework = { cameraFirst ->
+                    selectedInstance = null
+                    onQuickAddHomework(inst.course.id.takeIf { it > 0L }, cameraFirst)
                 },
                 onDelete = {
                     val id = inst.course.id
@@ -1654,7 +1663,8 @@ private fun CourseDetailSheetContent(
     onQuickCancel: () -> Unit,
     onQuickMove: () -> Unit,
     onEdit: () -> Unit,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    onQuickAddHomework: (launchCameraFirst: Boolean) -> Unit = {}
 ) {
     val colors = LocalPureColors.current
     val fmt = DateTimeFormatter.ofPattern("HH:mm")
@@ -1732,6 +1742,28 @@ private fun CourseDetailSheetContent(
                 Icon(GlintIcons.ExternalLink, null, modifier = Modifier.size(17.dp))
                 Spacer(Modifier.width(6.dp))
                 Text("打开/解冻应用：${instance.preConfig.targetAppLabel ?: pkg}")
+            }
+        }
+        if (instance.course.id > 0L) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedButton(
+                    onClick = { onQuickAddHomework(false) },
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(11.dp)
+                ) {
+                    Icon(GlintIcons.Tasks, null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("记作业", fontSize = 13.sp)
+                }
+                OutlinedButton(
+                    onClick = { onQuickAddHomework(true) },
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(11.dp)
+                ) {
+                    Icon(GlintIcons.Camera, null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("拍板书", fontSize = 13.sp)
+                }
             }
         }
         if (instance.exceptionId == null) {
@@ -2051,6 +2083,7 @@ private fun ExpandedSideDetailPane(
     onQuickMove: (ResolvedClassInstance) -> Unit,
     onEdit: (ResolvedClassInstance) -> Unit,
     onDelete: (ResolvedClassInstance) -> Unit,
+    onQuickAddHomework: (ResolvedClassInstance, Boolean) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
 ) {
     val colors = LocalPureColors.current
@@ -2083,6 +2116,7 @@ private fun ExpandedSideDetailPane(
                     onQuickCancel = { onQuickCancel(selectedInstance) },
                     onQuickMove = { onQuickMove(selectedInstance) },
                     onEdit = { onEdit(selectedInstance) },
+                    onQuickAddHomework = { cameraFirst -> onQuickAddHomework(selectedInstance, cameraFirst) },
                     onDelete = { onDelete(selectedInstance) }
                 )
             } else {

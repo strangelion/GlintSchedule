@@ -121,6 +121,36 @@ interface CourseTaskDao {
     )
     suspend fun getActiveTasksForPhase(courseId: Long, phase: String): List<CourseTaskEntity>
 
+    @Query("SELECT * FROM course_tasks WHERE id = :taskId")
+    suspend fun getById(taskId: Long): CourseTaskEntity?
+
+    @Query(
+        """
+        SELECT * FROM course_tasks
+        WHERE completed = 0
+          AND (
+            (triggerPhase = 'PRE_CLASS' AND (courseId = :courseId OR courseId IS NULL))
+            OR (remindBeforeNextClass = 1 AND courseId = :courseId)
+          )
+        ORDER BY createdAtMillis DESC
+        """
+    )
+    suspend fun getPendingTasksForPreClass(courseId: Long): List<CourseTaskEntity>
+
+    @Query(
+        """
+        SELECT * FROM course_tasks
+        WHERE completed = 0
+          AND customReminderAtMillis IS NOT NULL
+          AND customReminderAtMillis > :nowMillis
+        ORDER BY customReminderAtMillis ASC
+        """
+    )
+    suspend fun getPendingCustomReminderTasks(nowMillis: Long): List<CourseTaskEntity>
+
+    @Query("UPDATE course_tasks SET customReminderAtMillis = NULL WHERE id = :taskId")
+    suspend fun clearCustomReminder(taskId: Long)
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(task: CourseTaskEntity): Long
 

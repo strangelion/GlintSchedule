@@ -20,6 +20,8 @@ import com.glintschedule.app.model.PostClassActionConfig
 import com.glintschedule.app.model.PreClassActionConfig
 import com.glintschedule.app.receiver.ScheduleAlarmReceiver
 import com.glintschedule.app.ui.alarm.ReminderAlarmActivity
+import com.glintschedule.app.util.AppShortcutHelper
+import com.glintschedule.app.util.TaskPhotoStore
 import java.time.format.DateTimeFormatter
 
 data class IslandSendResult(
@@ -269,6 +271,20 @@ class NotificationHelper(private val context: Context) {
             builder.addAction(0, "打开${config.targetAppLabel ?: "应用"}", launchPi)
         }
 
+        val snapIntent = Intent(context, MainActivity::class.java).apply {
+            action = AppShortcutHelper.ACTION_SNAP_HOMEWORK_PHOTO
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            if (courseId != null && courseId > 0L) putExtra(AppShortcutHelper.EXTRA_COURSE_ID, courseId)
+            putExtra(AppShortcutHelper.EXTRA_COURSE_NAME, courseName)
+        }
+        val snapPi = PendingIntent.getActivity(
+            context,
+            notificationId + 3,
+            snapIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        builder.addAction(0, "拍板书", snapPi)
+
         safeNotify(notificationId, builder.build())
     }
 
@@ -287,6 +303,7 @@ class NotificationHelper(private val context: Context) {
                 postChronometerNotification(
                     title = "上课中 · ${inst.course.name}$loc",
                     content = content,
+                    courseId = inst.course.id.takeIf { it > 0L },
                     courseName = inst.course.name,
                     room = inst.effectiveLocation,
                     targetEpochMillis = status.endEpochMillis,
@@ -300,6 +317,7 @@ class NotificationHelper(private val context: Context) {
                 postChronometerNotification(
                     title = "下节课 · ${inst.course.name}$loc",
                     content = content,
+                    courseId = inst.course.id.takeIf { it > 0L },
                     courseName = inst.course.name,
                     room = inst.effectiveLocation,
                     targetEpochMillis = status.startEpochMillis,
@@ -324,6 +342,7 @@ class NotificationHelper(private val context: Context) {
         postChronometerNotification(
             title = "下节课 · 高等数学 @教三-204",
             content = "14:00-15:40 · 灵动岛/实况通知测试",
+            courseId = null,
             courseName = "高等数学",
             room = "教三-204",
             targetEpochMillis = System.currentTimeMillis() + 15 * 60_000L,
@@ -345,6 +364,7 @@ class NotificationHelper(private val context: Context) {
     private fun postChronometerNotification(
         title: String,
         content: String,
+        courseId: Long? = null,
         courseName: String,
         room: String,
         targetEpochMillis: Long,
@@ -371,6 +391,42 @@ class NotificationHelper(private val context: Context) {
             .setVisibility(android.app.Notification.VISIBILITY_PUBLIC)
             .setContentIntent(pi)
 
+        // Quick action 1: inline reply "+ 记作业" (saves to separate confirm ID so island stays alive)
+        val remoteInput = android.app.RemoteInput.Builder(KEY_QUICK_HOMEWORK)
+            .setLabel("记一条作业/待办...")
+            .build()
+        val replyIntent = Intent(context, ScheduleAlarmReceiver::class.java).apply {
+            action = ACTION_QUICK_ADD_HOMEWORK
+            putExtra(EXTRA_COURSE_ID, courseId ?: -1L)
+            putExtra(EXTRA_COURSE_NAME, courseName)
+            putExtra(EXTRA_NOTIFICATION_ID, 8050)
+        }
+        val replyFlags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
+        } else {
+            PendingIntent.FLAG_UPDATE_CURRENT
+        }
+        val replyPi = PendingIntent.getBroadcast(context, notificationId + 11, replyIntent, replyFlags)
+        val addHwAction = android.app.Notification.Action.Builder(null, "+ 记作业", replyPi)
+            .addRemoteInput(remoteInput)
+            .build()
+        builder.addAction(addHwAction)
+
+        // Quick action 2: instant camera capture "拍板书"
+        val snapIntent = Intent(context, MainActivity::class.java).apply {
+            action = AppShortcutHelper.ACTION_SNAP_HOMEWORK_PHOTO
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            if (courseId != null && courseId > 0L) putExtra(AppShortcutHelper.EXTRA_COURSE_ID, courseId)
+            putExtra(AppShortcutHelper.EXTRA_COURSE_NAME, courseName)
+        }
+        val snapPi = PendingIntent.getActivity(
+            context,
+            notificationId + 12,
+            snapIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        builder.addAction(android.app.Notification.Action.Builder(null, "拍板书", snapPi).build())
+
         DynamicIslandAdapter.applyToPlatformBuilder(
             context = context,
             builder = builder,
@@ -385,6 +441,57 @@ class NotificationHelper(private val context: Context) {
         )
 
         safeNotify(notificationId, builder.build())
+    }
+
+    fun showTaskReminderNotification(
+        taskId: Long,
+        courseName: String,
+        title: String,
+        photoPath: String?
+    ) {
+        ensureChannels()
+        val notifId = 7000 + (taskId.toInt() and 0x7FF)
+        val contentIntent = PendingIntent.getActivity(
+            context,
+            notifId,
+            Intent(context, MainActivity::class.java).apply {
+                action = AppShortcutHelper.ACTION_TASKS
+                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val completeIntent = Intent(context, ScheduleAlarmReceiver::class.java).apply {
+            action = ACTION_COMPLETE_TASK
+            putExtra(EXTRA_TASK_ID, taskId)
+            putExtra(EXTRA_NOTIFICATION_ID, notifId)
+        }
+        val completePi = PendingIntent.getBroadcast(
+            context,
+            notifId + 1,
+            completeIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val header = if (courseName.isNotBlank()) "作业提醒 · $courseName" else "待办提醒"
+        val builder = NotificationCompat.Builder(context, CHANNEL_CLASS_REMINDER)
+            .setSmallIcon(R.drawable.ic_notification_schedule)
+            .setContentTitle(header)
+            .setContentText(title)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setAutoCancel(true)
+            .setContentIntent(contentIntent)
+            .addAction(0, "✓ 标记已完成", completePi)
+
+        if (!photoPath.isNullOrBlank()) {
+            TaskPhotoStore.decodeThumbnail(photoPath, 720)?.let { bmp ->
+                builder.setStyle(
+                    NotificationCompat.BigPictureStyle()
+                        .bigPicture(bmp)
+                        .setSummaryText(title)
+                )
+            }
+        }
+        safeNotify(notifId, builder.build())
     }
 
     fun updateHomeworkSavedConfirmation(notificationId: Int, courseName: String, text: String) {
@@ -418,6 +525,7 @@ class NotificationHelper(private val context: Context) {
         const val NOTIFICATION_ID_ONGOING = 8001
 
         const val ACTION_QUICK_ADD_HOMEWORK = "com.glintschedule.app.ACTION_QUICK_ADD_HOMEWORK"
+        const val ACTION_COMPLETE_TASK = "com.glintschedule.app.ACTION_COMPLETE_TASK"
         const val ACTION_LAUNCH_APP = "com.glintschedule.app.ACTION_LAUNCH_APP"
         const val ACTION_DISMISS_ALARM = "com.glintschedule.app.ACTION_DISMISS_ALARM"
 
@@ -426,5 +534,6 @@ class NotificationHelper(private val context: Context) {
         const val EXTRA_NOTIFICATION_ID = "extra_notification_id"
         const val EXTRA_COURSE_ID = "extra_course_id"
         const val EXTRA_COURSE_NAME = "extra_course_name"
+        const val EXTRA_TASK_ID = "extra_task_id"
     }
 }

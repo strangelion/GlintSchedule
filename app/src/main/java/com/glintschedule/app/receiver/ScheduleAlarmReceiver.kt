@@ -12,6 +12,7 @@ import com.glintschedule.app.engine.ScheduleAlarmManager
 import com.glintschedule.app.engine.ScheduleCalculator
 import com.glintschedule.app.model.TaskTriggerPhase
 import com.glintschedule.app.model.TriggerTiming
+import com.glintschedule.app.util.AppShortcutHelper
 import com.glintschedule.app.widget.WidgetUpdater
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -58,10 +59,55 @@ class ScheduleAlarmReceiver : BroadcastReceiver() {
                                     triggerPhase = TaskTriggerPhase.POST_CLASS.name,
                                     isRecurring = false,
                                     completed = false,
-                                    targetDateEpochDay = LocalDate.now().toEpochDay()
+                                    targetDateEpochDay = LocalDate.now().toEpochDay(),
+                                    remindBeforeNextClass = true
                                 )
                             )
                             container.notificationHelper.updateHomeworkSavedConfirmation(notifId, courseName, text)
+                        } finally {
+                            pending.finish()
+                        }
+                    }
+                }
+                return
+            }
+            NotificationHelper.ACTION_COMPLETE_TASK -> {
+                val taskId = intent.getLongExtra(NotificationHelper.EXTRA_TASK_ID, -1L)
+                val notifId = intent.getIntExtra(NotificationHelper.EXTRA_NOTIFICATION_ID, -1)
+                if (taskId > 0L) {
+                    val pending = goAsync()
+                    CoroutineScope(Dispatchers.IO).launch {
+                        try {
+                            container.repository.setTaskCompleted(taskId, true)
+                            container.repository.clearTaskCustomReminder(taskId)
+                            if (notifId > 0) container.notificationHelper.cancelNotification(notifId)
+                            WidgetUpdater.updateAllWidgets(context)
+                        } finally {
+                            pending.finish()
+                        }
+                    }
+                }
+                return
+            }
+            ScheduleAlarmManager.ACTION_TASK_REMINDER -> {
+                val taskId = intent.getLongExtra(ScheduleAlarmManager.EXTRA_TASK_ID, -1L)
+                if (taskId > 0L) {
+                    val pending = goAsync()
+                    CoroutineScope(Dispatchers.IO).launch {
+                        try {
+                            val task = container.repository.getTaskById(taskId)
+                            if (task != null && !task.completed) {
+                                val courseName = task.courseId?.let {
+                                    container.repository.getCourseWithSessions(it)?.course?.name
+                                }.orEmpty()
+                                container.notificationHelper.showTaskReminderNotification(
+                                    taskId = task.id,
+                                    courseName = courseName,
+                                    title = task.title,
+                                    photoPath = task.photoPath
+                                )
+                            }
+                            if (task != null) container.repository.clearTaskCustomReminder(taskId)
                         } finally {
                             pending.finish()
                         }
@@ -83,6 +129,7 @@ class ScheduleAlarmReceiver : BroadcastReceiver() {
                         handleScheduledEvent(container, eventType, courseId, sessionId, dateEpochDay, exceptionId)
                         container.alarmManager.rescheduleAll()
                         WidgetUpdater.updateAllWidgets(context)
+                        AppShortcutHelper.refreshDynamicShortcuts(context)
                     } finally {
                         pending.finish()
                     }

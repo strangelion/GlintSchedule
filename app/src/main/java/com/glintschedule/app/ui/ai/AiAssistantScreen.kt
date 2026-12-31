@@ -105,6 +105,15 @@ fun AiAssistantScreen(
         if (uri != null) vm.attachImage(uri)
     }
 
+    LaunchedEffect(Unit) {
+        com.glintschedule.app.ui.ai.AiPhotoHandoff.consume()?.let { (path, prompt) ->
+            vm.attachLocalPhotoFile(path)
+            if (prompt.isNotBlank() && inputText.isBlank()) {
+                inputText = prompt
+            }
+        }
+    }
+
     LaunchedEffect(ui.messages.size, ui.pendingConfirm, ui.loading) {
         if (ui.messages.isNotEmpty() || ui.pendingConfirm != null) {
             val target = (ui.messages.size + if (ui.pendingConfirm != null) 1 else 0 - 1).coerceAtLeast(0)

@@ -116,6 +116,36 @@ class ScheduleAlarmManager(
         }
 
         prefs.edit().putStringSet(KEY_CODES, scheduledCodes).apply()
+
+        // Schedule custom timed homework/task reminder alarms
+        val taskCodes = mutableSetOf<String>()
+        val pendingTasks = repository.getPendingCustomReminderTasks(System.currentTimeMillis()).take(16)
+        for (task in pendingTasks) {
+            val triggerAt = task.customReminderAtMillis ?: continue
+            val reqCode = 900_000 + (task.id.toInt() and 0xFFFF)
+            val intent = Intent(context, ScheduleAlarmReceiver::class.java).apply {
+                action = ACTION_TASK_REMINDER
+                putExtra(EXTRA_TASK_ID, task.id)
+            }
+            val pi = PendingIntent.getBroadcast(
+                context,
+                reqCode,
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            try {
+                if (exactAllowed) {
+                    alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi)
+                } else {
+                    alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi)
+                }
+                taskCodes.add(reqCode.toString())
+            } catch (_: SecurityException) {
+                alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi)
+                taskCodes.add(reqCode.toString())
+            }
+        }
+        prefs.edit().putStringSet(KEY_TASK_CODES, taskCodes).apply()
     }
 
     private fun cancelPreviouslyScheduled() {
@@ -136,16 +166,36 @@ class ScheduleAlarmManager(
                 pi.cancel()
             }
         }
-        prefs.edit().remove(KEY_CODES).apply()
+        val oldTaskCodes = prefs.getStringSet(KEY_TASK_CODES, emptySet()).orEmpty()
+        for (codeStr in oldTaskCodes) {
+            val code = codeStr.toIntOrNull() ?: continue
+            val intent = Intent(context, ScheduleAlarmReceiver::class.java).apply {
+                action = ACTION_TASK_REMINDER
+            }
+            val pi = PendingIntent.getBroadcast(
+                context,
+                code,
+                intent,
+                PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
+            )
+            if (pi != null) {
+                alarmManager.cancel(pi)
+                pi.cancel()
+            }
+        }
+        prefs.edit().remove(KEY_CODES).remove(KEY_TASK_CODES).apply()
     }
 
     companion object {
         const val ACTION_SCHEDULE_ALARM = "com.glintschedule.app.ACTION_SCHEDULE_ALARM"
+        const val ACTION_TASK_REMINDER = "com.glintschedule.app.ACTION_TASK_REMINDER"
+        const val EXTRA_TASK_ID = "extra_task_id"
         const val EXTRA_EVENT_TYPE = "extra_event_type"
         const val EXTRA_COURSE_ID = "extra_course_id"
         const val EXTRA_SESSION_ID = "extra_session_id"
         const val EXTRA_DATE_EPOCH_DAY = "extra_date_epoch_day"
         const val EXTRA_EXCEPTION_ID = "extra_exception_id"
         private const val KEY_CODES = "request_codes"
+        private const val KEY_TASK_CODES = "task_request_codes"
     }
 }

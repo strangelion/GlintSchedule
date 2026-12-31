@@ -160,8 +160,21 @@ class ScheduleRepository(
 
     suspend fun getAllTasks(): List<CourseTaskEntity> = db.courseTaskDao().getAll()
 
+    suspend fun getTaskById(taskId: Long): CourseTaskEntity? = db.courseTaskDao().getById(taskId)
+
     suspend fun getActiveTasksForPhase(courseId: Long, phase: String): List<CourseTaskEntity> =
         db.courseTaskDao().getActiveTasksForPhase(courseId, phase)
+
+    suspend fun getPendingTasksForPreClass(courseId: Long): List<CourseTaskEntity> =
+        db.courseTaskDao().getPendingTasksForPreClass(courseId)
+
+    suspend fun getPendingCustomReminderTasks(nowMillis: Long): List<CourseTaskEntity> =
+        db.courseTaskDao().getPendingCustomReminderTasks(nowMillis)
+
+    suspend fun clearTaskCustomReminder(taskId: Long) {
+        db.courseTaskDao().clearCustomReminder(taskId)
+        onScheduleMutated()
+    }
 
     suspend fun saveSemesterConfig(config: SemesterConfigEntity) {
         db.semesterConfigDao().upsert(config)
@@ -230,23 +243,29 @@ class ScheduleRepository(
     }
 
     suspend fun saveTask(task: CourseTaskEntity): Long {
-        return db.courseTaskDao().insert(task)
+        val id = db.courseTaskDao().insert(task)
+        onScheduleMutated()
+        return id
     }
 
     suspend fun updateTask(task: CourseTaskEntity) {
         db.courseTaskDao().update(task)
+        onScheduleMutated()
     }
 
     suspend fun setTaskCompleted(taskId: Long, completed: Boolean) {
         db.courseTaskDao().setCompleted(taskId, completed)
+        onScheduleMutated()
     }
 
     suspend fun deleteTask(task: CourseTaskEntity) {
         db.courseTaskDao().delete(task)
+        onScheduleMutated()
     }
 
     suspend fun deleteCompletedTasks() {
         db.courseTaskDao().deleteCompleted()
+        onScheduleMutated()
     }
 
     /**
