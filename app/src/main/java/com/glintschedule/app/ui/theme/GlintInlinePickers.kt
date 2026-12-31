@@ -23,6 +23,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -38,11 +40,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
@@ -78,8 +86,20 @@ fun GlintPillChip(
     }
 }
 
+private const val CAL_BASE_YEAR = 1970
+private const val CAL_TOTAL_MONTHS = 2400 // 1970..2169
+
+private fun monthToCalPage(ym: YearMonth): Int =
+    ((ym.year - CAL_BASE_YEAR) * 12 + (ym.monthValue - 1)).coerceIn(0, CAL_TOTAL_MONTHS - 1)
+
+private fun calPageToMonth(page: Int): YearMonth {
+    val safe = page.coerceIn(0, CAL_TOTAL_MONTHS - 1)
+    return YearMonth.of(CAL_BASE_YEAR + safe / 12, safe % 12 + 1)
+}
+
 /**
- * HyperOS-inspired inline expandable Monday-first calendar grid (no extra dialog popups).
+ * HyperOS-inspired inline expandable Monday-first calendar grid with smooth
+ * horizontal month swiping (HorizontalPager) and inline year/month selector.
  */
 @Composable
 fun GlintInlineCalendar(
@@ -89,10 +109,21 @@ fun GlintInlineCalendar(
 ) {
     val colors = LocalPureColors.current
     val today = remember { LocalDate.now() }
-    var displayMonth by remember(selectedDate.year, selectedDate.monthValue) {
-        mutableStateOf(YearMonth.from(selectedDate))
-    }
+    val scope = rememberCoroutineScope()
+    val pagerState = rememberPagerState(
+        initialPage = monthToCalPage(YearMonth.from(selectedDate)),
+        pageCount = { CAL_TOTAL_MONTHS }
+    )
     var showMonthPicker by remember { mutableStateOf(false) }
+
+    val displayMonth = calPageToMonth(pagerState.currentPage)
+
+    LaunchedEffect(selectedDate.year, selectedDate.monthValue) {
+        val targetPage = monthToCalPage(YearMonth.from(selectedDate))
+        if (!pagerState.isScrollInProgress && pagerState.currentPage != targetPage) {
+            pagerState.animateScrollToPage(targetPage)
+        }
+    }
 
     Column(
         modifier = modifier
@@ -108,7 +139,10 @@ fun GlintInlineCalendar(
                 modifier = Modifier
                     .clip(RoundedCornerShape(8.dp))
                     .clickable {
-                        displayMonth = if (showMonthPicker) displayMonth.minusYears(1) else displayMonth.minusMonths(1)
+                        val delta = if (showMonthPicker) -12 else -1
+                        scope.launch {
+                            pagerState.animateScrollToPage((pagerState.currentPage + delta).coerceIn(0, CAL_TOTAL_MONTHS - 1))
+                        }
                     }
                     .padding(6.dp)
             ) {
@@ -151,9 +185,9 @@ fun GlintInlineCalendar(
                         .clip(RoundedCornerShape(50))
                         .background(colors.accentSoft)
                         .clickable {
-                            displayMonth = YearMonth.from(today)
-                            onSelectDate(today)
                             showMonthPicker = false
+                            scope.launch { pagerState.animateScrollToPage(monthToCalPage(YearMonth.from(today))) }
+                            onSelectDate(today)
                         }
                         .padding(horizontal = 8.dp, vertical = 3.dp)
                 ) {
@@ -165,7 +199,10 @@ fun GlintInlineCalendar(
                 modifier = Modifier
                     .clip(RoundedCornerShape(8.dp))
                     .clickable {
-                        displayMonth = if (showMonthPicker) displayMonth.plusYears(1) else displayMonth.plusMonths(1)
+                        val delta = if (showMonthPicker) 12 else 1
+                        scope.launch {
+                            pagerState.animateScrollToPage((pagerState.currentPage + delta).coerceIn(0, CAL_TOTAL_MONTHS - 1))
+                        }
                     }
                     .padding(6.dp)
             ) {
@@ -197,8 +234,9 @@ fun GlintInlineCalendar(
                                     .clip(RoundedCornerShape(10.dp))
                                     .background(if (isCurrent) colors.accent else colors.cardSubtle)
                                     .clickable {
-                                        displayMonth = YearMonth.of(displayMonth.year, monthNum)
+                                        val target = YearMonth.of(displayMonth.year, monthNum)
                                         showMonthPicker = false
+                                        scope.launch { pagerState.scrollToPage(monthToCalPage(target)) }
                                     },
                                 contentAlignment = Alignment.Center
                             ) {
@@ -214,7 +252,7 @@ fun GlintInlineCalendar(
                 }
             }
         } else {
-            // Weekday header (Monday first)
+            // Fixed weekday header (Monday first)
             val weekLabels = listOf("一", "二", "三", "四", "五", "六", "日")
             Row(modifier = Modifier.fillMaxWidth()) {
                 weekLabels.forEach { label ->
@@ -230,52 +268,70 @@ fun GlintInlineCalendar(
             }
             Spacer(Modifier.height(6.dp))
 
-            val firstDay = displayMonth.atDay(1)
-            val leadingBlanks = firstDay.dayOfWeek.value - 1
-            val daysInMonth = displayMonth.lengthOfMonth()
-            val totalCells = leadingBlanks + daysInMonth
-            val rows = (totalCells + 6) / 7
+            // Smooth horizontal swipe between months
+            HorizontalPager(
+                state = pagerState,
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.Top
+            ) { page ->
+                val pageMonth = calPageToMonth(page)
+                val firstDay = pageMonth.atDay(1)
+                val leadingBlanks = firstDay.dayOfWeek.value - 1
+                val daysInMonth = pageMonth.lengthOfMonth()
+                val rows = (leadingBlanks + daysInMonth + 6) / 7
 
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                for (r in 0 until rows) {
-                    Row(modifier = Modifier.fillMaxWidth()) {
-                        for (c in 0 until 7) {
-                            val cellIndex = r * 7 + c
-                            val dayNum = cellIndex - leadingBlanks + 1
-                            if (dayNum in 1..daysInMonth) {
-                                val date = displayMonth.atDay(dayNum)
-                                val isSelected = date == selectedDate
-                                val isToday = date == today
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .aspectRatio(1.15f)
-                                        .padding(2.dp)
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(if (isSelected) colors.accent else Color.Transparent)
-                                        .then(
-                                            if (isToday && !isSelected) {
-                                                Modifier.border(1.2.dp, colors.accent.copy(alpha = 0.65f), RoundedCornerShape(10.dp))
-                                            } else Modifier
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    for (r in 0 until rows) {
+                        Row(modifier = Modifier.fillMaxWidth()) {
+                            for (c in 0 until 7) {
+                                val cellIndex = r * 7 + c
+                                val dayNum = cellIndex - leadingBlanks + 1
+                                if (dayNum in 1..daysInMonth) {
+                                    val date = pageMonth.atDay(dayNum)
+                                    val isSelected = date == selectedDate
+                                    val isToday = date == today
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .aspectRatio(1.15f)
+                                            .padding(2.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(if (isSelected) colors.accent else Color.Transparent)
+                                            .then(
+                                                if (isToday && !isSelected) {
+                                                    Modifier.border(1.2.dp, colors.accent.copy(alpha = 0.65f), RoundedCornerShape(10.dp))
+                                                } else Modifier
+                                            )
+                                            .clickable { onSelectDate(date) },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = "$dayNum",
+                                            fontSize = 14.sp,
+                                            fontWeight = when {
+                                                isSelected || isToday -> FontWeight.SemiBold
+                                                else -> FontWeight.Normal
+                                            },
+                                            color = when {
+                                                isSelected -> Color.White
+                                                isToday -> colors.accent
+                                                else -> colors.textPrimary
+                                            }
                                         )
-                                        .clickable { onSelectDate(date) },
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = "$dayNum",
-                                        fontSize = 14.sp,
-                                        fontWeight = when {
-                                            isSelected || isToday -> FontWeight.SemiBold
-                                            else -> FontWeight.Normal
-                                        },
-                                        color = when {
-                                            isSelected -> Color.White
-                                            isToday -> colors.accent
-                                            else -> colors.textPrimary
-                                        }
-                                    )
+                                    }
+                                } else {
+                                    Spacer(modifier = Modifier.weight(1f).aspectRatio(1.15f))
                                 }
-                            } else {
+                            }
+                        }
+                    }
+                    // Keep consistent 6-row height so swiping between 4/5/6-row months doesn't jump
+                    for (extra in rows until 6) {
+                        Row(modifier = Modifier.fillMaxWidth()) {
+                            repeat(7) {
                                 Spacer(modifier = Modifier.weight(1f).aspectRatio(1.15f))
                             }
                         }
@@ -383,56 +439,85 @@ private fun SnapNumberWheel(
 ) {
     val colors = LocalPureColors.current
     val haptic = LocalHapticFeedback.current
+    val density = LocalDensity.current
     val scope = rememberCoroutineScope()
     val values = remember(range) { range.toList() }
+    val count = values.size
+    val loopCycles = 400
+    val totalVirtualItems = count * loopCycles
+    val midCycle = loopCycles / 2
     val itemHeight = 44.dp
-    val initialIndex = (values.indexOf(value)).coerceAtLeast(0)
-    val listState = rememberLazyListState(initialFirstVisibleItemIndex = initialIndex)
+    val halfItemPx = remember(density) { with(density) { (itemHeight / 2).toPx() } }
+
+    val initialValIdx = values.indexOf(value).coerceAtLeast(0)
+    // Center row is always firstVisibleItemIndex + 1 (3 visible rows, no spacer items needed when looping).
+    val listState = rememberLazyListState(
+        initialFirstVisibleItemIndex = (midCycle * count + initialValIdx - 1).coerceAtLeast(0)
+    )
     val flingBehavior = rememberSnapFlingBehavior(lazyListState = listState)
 
-    // With 1 leading spacer item and 1 trailing spacer item of exact itemHeight,
-    // item index `i` is centered when firstVisibleItemIndex == i.
-    val centeredIndex by remember {
+    val centeredVirtualIdx by remember {
         derivedStateOf {
-            val idx = listState.firstVisibleItemIndex +
-                if (listState.firstVisibleItemScrollOffset > 40) 1 else 0
-            idx.coerceIn(0, values.lastIndex)
+            val offsetBias = if (listState.firstVisibleItemScrollOffset > halfItemPx) 1 else 0
+            (listState.firstVisibleItemIndex + 1 + offsetBias).coerceIn(0, totalVirtualItems - 1)
         }
     }
+    val centeredValue = values[((centeredVirtualIdx % count) + count) % count]
 
     LaunchedEffect(value) {
-        val target = values.indexOf(value)
-        if (target >= 0 && !listState.isScrollInProgress && centeredIndex != target) {
-            listState.scrollToItem(target)
+        val targetIdx = values.indexOf(value)
+        if (targetIdx >= 0 && !listState.isScrollInProgress && centeredValue != value) {
+            val currentMod = ((centeredVirtualIdx % count) + count) % count
+            var delta = targetIdx - currentMod
+            if (delta > count / 2) delta -= count
+            if (delta < -count / 2) delta += count
+            val newTopIdx = (centeredVirtualIdx + delta - 1).coerceIn(0, totalVirtualItems - 3)
+            listState.scrollToItem(newTopIdx)
         }
     }
 
     var lastEmitted by remember { mutableStateOf(value) }
-    LaunchedEffect(listState.isScrollInProgress, centeredIndex) {
-        val candidate = values[centeredIndex]
-        if (candidate != lastEmitted) {
-            lastEmitted = candidate
+    LaunchedEffect(centeredValue) {
+        if (centeredValue != lastEmitted) {
+            lastEmitted = centeredValue
             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-            onValueChange(candidate)
+            onValueChange(centeredValue)
+        }
+    }
+
+    // Consume leftover vertical scroll/fling so dragging the wheel never collapses a ModalBottomSheet.
+    val sheetGuardConnection = remember {
+        object : NestedScrollConnection {
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource
+            ): Offset = Offset(0f, available.y)
+
+            override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity =
+                Velocity(0f, available.y)
         }
     }
 
     LazyColumn(
         state = listState,
         flingBehavior = flingBehavior,
-        modifier = modifier.height(itemHeight * 3),
+        modifier = modifier
+            .height(itemHeight * 3)
+            .nestedScroll(sheetGuardConnection),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        item(key = "top_pad") { Spacer(Modifier.height(itemHeight)) }
-        items(values.size, key = { values[it] }) { idx ->
-            val num = values[idx]
-            val isSelected = idx == centeredIndex
+        items(totalVirtualItems) { virtualIdx ->
+            val num = values[virtualIdx % count]
+            val isSelected = virtualIdx == centeredVirtualIdx
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(itemHeight)
                     .clickable {
-                        scope.launch { listState.animateScrollToItem(idx) }
+                        scope.launch {
+                            listState.animateScrollToItem((virtualIdx - 1).coerceIn(0, totalVirtualItems - 3))
+                        }
                     },
                 contentAlignment = Alignment.Center
             ) {
@@ -444,7 +529,6 @@ private fun SnapNumberWheel(
                 )
             }
         }
-        item(key = "bottom_pad") { Spacer(Modifier.height(itemHeight)) }
     }
 }
 

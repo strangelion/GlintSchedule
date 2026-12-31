@@ -112,6 +112,13 @@ private val bottomTabs = listOf(
     PureDockItem("settings", "设置", GlintIcons.Settings)
 )
 
+private val topLevelTabOrder = mapOf(
+    "schedule" to 0,
+    "tasks" to 1,
+    "automation" to 2,
+    "settings" to 3
+)
+
 @Composable
 fun GlintScheduleNavHost(
     viewModel: MainViewModel,
@@ -332,10 +339,100 @@ fun GlintScheduleNavHost(
                         NavHost(
                     navController = navController,
                     startDestination = "schedule",
-                    enterTransition = { navEnterTransition(motionPreset) },
-                    exitTransition = { navExitTransition(motionPreset) },
-                    popEnterTransition = { navPopEnterTransition(motionPreset) },
-                    popExitTransition = { navPopExitTransition(motionPreset) }
+                    enterTransition = {
+                        val from = initialState.destination.route
+                        val to = targetState.destination.route
+                        val fromIdx = topLevelTabOrder[from]
+                        val toIdx = topLevelTabOrder[to]
+                        if (fromIdx != null && toIdx != null && fromIdx != toIdx) {
+                            if (layoutClass == WindowLayoutClass.EXPANDED) {
+                                // Side NavigationRail switches vertically (top-to-bottom order)
+                                if (motionPreset == MotionPreset.REDUCED) EnterTransition.None
+                                else {
+                                    val dir = if (toIdx > fromIdx) 1 else -1
+                                    slideInVertically(tween(230, easing = FastOutSlowInEasing)) { dir * it / 10 } +
+                                        fadeIn(tween(220))
+                                }
+                            } else {
+                                // Bottom dock switches horizontally matching tab order
+                                if (motionPreset == MotionPreset.REDUCED) EnterTransition.None
+                                else {
+                                    val dir = if (toIdx > fromIdx) 1 else -1
+                                    slideInHorizontally(tween(240, easing = FastOutSlowInEasing)) { dir * it / 4 } +
+                                        fadeIn(tween(210))
+                                }
+                            }
+                        } else navEnterTransition(motionPreset)
+                    },
+                    exitTransition = {
+                        val from = initialState.destination.route
+                        val to = targetState.destination.route
+                        val fromIdx = topLevelTabOrder[from]
+                        val toIdx = topLevelTabOrder[to]
+                        if (fromIdx != null && toIdx != null && fromIdx != toIdx) {
+                            if (layoutClass == WindowLayoutClass.EXPANDED) {
+                                if (motionPreset == MotionPreset.REDUCED) ExitTransition.None
+                                else {
+                                    val dir = if (toIdx > fromIdx) -1 else 1
+                                    slideOutVertically(tween(180, easing = FastOutSlowInEasing)) { dir * it / 12 } +
+                                        fadeOut(tween(160))
+                                }
+                            } else {
+                                if (motionPreset == MotionPreset.REDUCED) ExitTransition.None
+                                else {
+                                    val dir = if (toIdx > fromIdx) -1 else 1
+                                    slideOutHorizontally(tween(200, easing = FastOutSlowInEasing)) { dir * it / 5 } +
+                                        fadeOut(tween(160))
+                                }
+                            }
+                        } else navExitTransition(motionPreset)
+                    },
+                    popEnterTransition = {
+                        val from = initialState.destination.route
+                        val to = targetState.destination.route
+                        val fromIdx = topLevelTabOrder[from]
+                        val toIdx = topLevelTabOrder[to]
+                        if (fromIdx != null && toIdx != null && fromIdx != toIdx) {
+                            if (layoutClass == WindowLayoutClass.EXPANDED) {
+                                if (motionPreset == MotionPreset.REDUCED) EnterTransition.None
+                                else {
+                                    val dir = if (toIdx > fromIdx) 1 else -1
+                                    slideInVertically(tween(230, easing = FastOutSlowInEasing)) { dir * it / 10 } +
+                                        fadeIn(tween(220))
+                                }
+                            } else {
+                                if (motionPreset == MotionPreset.REDUCED) EnterTransition.None
+                                else {
+                                    val dir = if (toIdx > fromIdx) 1 else -1
+                                    slideInHorizontally(tween(240, easing = FastOutSlowInEasing)) { dir * it / 4 } +
+                                        fadeIn(tween(210))
+                                }
+                            }
+                        } else navPopEnterTransition(motionPreset)
+                    },
+                    popExitTransition = {
+                        val from = initialState.destination.route
+                        val to = targetState.destination.route
+                        val fromIdx = topLevelTabOrder[from]
+                        val toIdx = topLevelTabOrder[to]
+                        if (fromIdx != null && toIdx != null && fromIdx != toIdx) {
+                            if (layoutClass == WindowLayoutClass.EXPANDED) {
+                                if (motionPreset == MotionPreset.REDUCED) ExitTransition.None
+                                else {
+                                    val dir = if (toIdx > fromIdx) -1 else 1
+                                    slideOutVertically(tween(180, easing = FastOutSlowInEasing)) { dir * it / 12 } +
+                                        fadeOut(tween(160))
+                                }
+                            } else {
+                                if (motionPreset == MotionPreset.REDUCED) ExitTransition.None
+                                else {
+                                    val dir = if (toIdx > fromIdx) -1 else 1
+                                    slideOutHorizontally(tween(200, easing = FastOutSlowInEasing)) { dir * it / 5 } +
+                                        fadeOut(tween(160))
+                                }
+                            }
+                        } else navPopExitTransition(motionPreset)
+                    }
                 ) {
                     composable("schedule") {
                         ScheduleScreen(

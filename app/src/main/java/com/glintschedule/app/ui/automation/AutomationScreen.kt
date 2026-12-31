@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -24,6 +26,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -42,6 +45,7 @@ import com.glintschedule.app.ui.theme.PureCard
 import com.glintschedule.app.ui.theme.PureHeaderBar
 import com.glintschedule.app.ui.theme.PureIconActionButton
 import com.glintschedule.app.ui.theme.PureSegmentedControl
+import kotlinx.coroutines.launch
 
 @Composable
 fun AutomationScreen(
@@ -54,7 +58,8 @@ fun AutomationScreen(
 ) {
     val colors = LocalPureColors.current
     val cfg = state.semesterConfig
-    var selectedTab by remember { mutableIntStateOf(0) }
+    val pagerState = rememberPagerState(initialPage = 0, pageCount = { 3 })
+    val scope = rememberCoroutineScope()
     var leadMinutes by remember(cfg.defaultPreClassLeadMinutes) { mutableIntStateOf(cfg.defaultPreClassLeadMinutes) }
     var postDelay by remember(cfg.defaultPostClassDelayMinutes) { mutableIntStateOf(cfg.defaultPostClassDelayMinutes) }
     var preConfig by remember(cfg.defaultPreActionsJson) { mutableStateOf(AutomationRuleResolver.decodePre(cfg.defaultPreActionsJson)) }
@@ -93,95 +98,108 @@ fun AutomationScreen(
         )
 
         AdaptiveCenteredColumn(maxWidth = 720.dp, modifier = Modifier.weight(1f)) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 14.dp, vertical = 10.dp)
-                .padding(bottom = 108.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Button(
-                    onClick = { onTestPreClass(preConfig, leadMinutes) },
-                    modifier = Modifier.weight(1f).height(40.dp),
-                    shape = RoundedCornerShape(12.dp)
+            Column(modifier = Modifier.fillMaxSize()) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Icon(GlintIcons.Play, null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("测课前提醒", fontSize = 13.sp)
-                }
-                OutlinedButton(
-                    onClick = { onTestPostClass(postConfig) },
-                    modifier = Modifier.weight(1f).height(40.dp),
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Text("测课后恢复", fontSize = 13.sp)
-                }
-            }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = { onTestPreClass(preConfig, leadMinutes) },
+                            modifier = Modifier.weight(1f).height(40.dp),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Icon(GlintIcons.Play, null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("测课前提醒", fontSize = 13.sp)
+                        }
+                        OutlinedButton(
+                            onClick = { onTestPostClass(postConfig) },
+                            modifier = Modifier.weight(1f).height(40.dp),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Text("测课后恢复", fontSize = 13.sp)
+                        }
+                    }
 
-            PureSegmentedControl(
-                items = listOf("课前动作", "课后恢复", "单课规则(${customCourses.size})"),
-                selectedIndex = selectedTab,
-                onSelect = { selectedTab = it }
-            )
+                    PureSegmentedControl(
+                        items = listOf("课前动作", "课后恢复", "单课规则(${customCourses.size})"),
+                        selectedIndex = pagerState.currentPage,
+                        onSelect = { target -> scope.launch { pagerState.animateScrollToPage(target) } }
+                    )
+                }
 
-            when (selectedTab) {
-                0 -> PreClassRuleEditor(
-                    leadMinutes = leadMinutes,
-                    onLeadMinutesChange = { leadMinutes = it; persist(lead = it) },
-                    config = preConfig,
-                    onConfigChange = { preConfig = it; persist(pre = it) }
-                )
-                1 -> PostClassRuleEditor(
-                    delayMinutes = postDelay,
-                    onDelayMinutesChange = { postDelay = it; persist(delay = it) },
-                    config = postConfig,
-                    onConfigChange = { postConfig = it; persist(post = it) }
-                )
-                else -> PureCard {
-                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        if (customCourses.isEmpty()) {
-                            Text(
-                                "目前所有课程均跟随全局规则。\n在课表中点开任意课程，选择「编辑 / 自动化」即可为单门课单独设置规则。",
-                                fontSize = 12.5.sp,
-                                color = colors.textSecondary
+                HorizontalPager(
+                    state = pagerState,
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    verticalAlignment = Alignment.Top
+                ) { page ->
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = 14.dp, vertical = 4.dp)
+                            .padding(bottom = 108.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        when (page) {
+                            0 -> PreClassRuleEditor(
+                                leadMinutes = leadMinutes,
+                                onLeadMinutesChange = { leadMinutes = it; persist(lead = it) },
+                                config = preConfig,
+                                onConfigChange = { preConfig = it; persist(pre = it) }
                             )
-                        } else {
-                            customCourses.forEachIndexed { idx, cws ->
-                                if (idx > 0) {
-                                    HorizontalDivider(thickness = 0.6.dp, color = colors.border)
-                                }
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable { onEditCourse(cws.course.id) }
-                                        .padding(vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        cws.course.name,
-                                        modifier = Modifier.weight(1f),
-                                        fontWeight = FontWeight.Medium,
-                                        color = colors.textPrimary
-                                    )
-                                    Text(
-                                        "提前${cws.course.preClassLeadMinutes ?: leadMinutes}分钟",
-                                        fontSize = 12.sp,
-                                        color = colors.accent
-                                    )
-                                    Icon(GlintIcons.ChevronRight, null, tint = colors.textMuted)
+                            1 -> PostClassRuleEditor(
+                                delayMinutes = postDelay,
+                                onDelayMinutesChange = { postDelay = it; persist(delay = it) },
+                                config = postConfig,
+                                onConfigChange = { postConfig = it; persist(post = it) }
+                            )
+                            else -> PureCard {
+                                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    if (customCourses.isEmpty()) {
+                                        Text(
+                                            "目前所有课程均跟随全局规则。\n在课表中点开任意课程，选择「编辑 / 自动化」即可为单门课单独设置规则。",
+                                            fontSize = 12.5.sp,
+                                            color = colors.textSecondary
+                                        )
+                                    } else {
+                                        customCourses.forEachIndexed { idx, cws ->
+                                            if (idx > 0) {
+                                                HorizontalDivider(thickness = 0.6.dp, color = colors.border)
+                                            }
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clickable { onEditCourse(cws.course.id) }
+                                                    .padding(vertical = 10.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Text(
+                                                    cws.course.name,
+                                                    modifier = Modifier.weight(1f),
+                                                    fontWeight = FontWeight.Medium,
+                                                    color = colors.textPrimary
+                                                )
+                                                Text(
+                                                    "提前${cws.course.preClassLeadMinutes ?: leadMinutes}分钟",
+                                                    fontSize = 12.sp,
+                                                    color = colors.accent
+                                                )
+                                                Icon(GlintIcons.ChevronRight, null, tint = colors.textMuted)
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
+                        Spacer(Modifier.height(16.dp))
                     }
                 }
             }
-            Spacer(Modifier.height(16.dp))
-        }
         }
     }
 }
