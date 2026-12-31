@@ -56,9 +56,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -81,16 +85,20 @@ import com.glintschedule.app.data.prefs.WindowEffectMode
 import com.glintschedule.app.engine.ResolvedClassInstance
 import com.glintschedule.app.engine.ScheduleCalculator
 import com.glintschedule.app.model.TaskTriggerPhase
+import com.glintschedule.app.ui.theme.AdaptiveCenteredColumn
 import com.glintschedule.app.ui.theme.CourseCardStyle
 import com.glintschedule.app.ui.theme.GlintCalendarDialog
 import com.glintschedule.app.ui.theme.GlintIcons
+import com.glintschedule.app.ui.theme.LocalWindowLayoutClass
 import com.glintschedule.app.ui.theme.OverlapDisplayMode
+import com.glintschedule.app.ui.theme.WindowLayoutClass
 import com.glintschedule.app.ui.theme.liquidGlassRimBrush
 import com.glintschedule.app.ui.theme.LocalDockVisible
 import com.glintschedule.app.ui.theme.LocalPureColors
 import com.glintschedule.app.ui.theme.PureCard
 import com.glintschedule.app.ui.theme.PureHeaderBar
 import com.glintschedule.app.ui.theme.PureIconActionButton
+import com.glintschedule.app.ui.theme.PureLabeledActionButton
 import com.glintschedule.app.ui.theme.PureSelectablePill
 import com.glintschedule.app.ui.theme.PureSquircleFab
 import com.glintschedule.app.ui.theme.parseCourseColor
@@ -119,8 +127,11 @@ fun ScheduleScreen(
 ) {
     val context = LocalContext.current
     val colors = LocalPureColors.current
+    val layoutClass = LocalWindowLayoutClass.current
+    val isExpanded = layoutClass == WindowLayoutClass.EXPANDED
     val windowEffect by ThemePrefs.windowEffect.collectAsState()
     val glassStyle by ThemePrefs.liquidGlassStyle.collectAsState()
+    val hasSeenHomeGuide by ThemePrefs.hasSeenHomeGuide.collectAsState()
     val sheetBg = if (windowEffect != WindowEffectMode.NONE) {
         colors.card.copy(alpha = if (colors.isDark) 0.90f else 0.93f)
     } else colors.card
@@ -259,19 +270,27 @@ fun ScheduleScreen(
                     }
                 },
                 actions = {
-                    PureIconActionButton(
+                    PureLabeledActionButton(
                         icon = GlintIcons.Swap,
-                        contentDescription = "调课调休",
+                        label = if (isExpanded) "调课调休" else "调休",
+                        horizontal = isExpanded,
                         onClick = onOpenExceptionManager
                     )
-                    PureIconActionButton(
+                    PureLabeledActionButton(
                         icon = GlintIcons.Import,
-                        contentDescription = "搜学校导入",
+                        label = if (isExpanded) "教务导入" else "导入",
+                        horizontal = isExpanded,
                         onClick = onOpenPortalImport
                     )
-                    PureIconActionButton(
+                    PureLabeledActionButton(
                         icon = if (todayMode) GlintIcons.WeekView else GlintIcons.DayView,
-                        contentDescription = "切换视图",
+                        label = when {
+                            todayMode && isExpanded -> "周课表"
+                            todayMode -> "周视图"
+                            isExpanded -> "今日日程"
+                            else -> "日视图"
+                        },
+                        horizontal = isExpanded,
                         onClick = { todayMode = !todayMode }
                     )
                 }
@@ -287,14 +306,72 @@ fun ScheduleScreen(
             }
 
             if (todayMode) {
-                TodayAgendaView(
-                    state = state,
-                    onSelectInstance = { selectedInstance = it },
-                    onToggleTask = onToggleTask,
-                    onLaunchApp = onLaunchApp,
-                    onAddCourse = { onAddCourse(null, null) },
-                    onOpenPortalImport = onOpenPortalImport
-                )
+                AdaptiveCenteredColumn(maxWidth = 760.dp, modifier = Modifier.weight(1f)) {
+                    TodayAgendaView(
+                        state = state,
+                        onSelectInstance = { selectedInstance = it },
+                        onToggleTask = onToggleTask,
+                        onLaunchApp = onLaunchApp,
+                        onAddCourse = { onAddCourse(null, null) },
+                        onOpenPortalImport = onOpenPortalImport
+                    )
+                }
+            } else if (isExpanded) {
+                // Tablet / wide-screen two-pane layout: weekly grid left + live detail/today pane right
+                Row(modifier = Modifier.fillMaxSize()) {
+                    Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                        HorizontalPager(
+                            state = pagerState,
+                            modifier = Modifier.fillMaxSize()
+                        ) { pageIndex ->
+                            val weekNum = pageIndex + 1
+                            WeeklyTimetableGrid(
+                                weekNumber = weekNum,
+                                state = state,
+                                hasWallpaper = hasActiveWallpaper,
+                                onCourseClick = { selectedInstance = it },
+                                onOverlapClusterClick = { selectedOverlapCluster = it },
+                                onEmptyCellClick = { day, section -> onAddCourse(day, section) },
+                                onJumpToWeek = { targetWeek ->
+                                    scope.launch {
+                                        pagerState.animateScrollToPage((targetWeek - 1).coerceIn(0, totalWeeks - 1))
+                                    }
+                                }
+                            )
+                        }
+                    }
+                    ExpandedSideDetailPane(
+                        state = state,
+                        selectedInstance = selectedInstance,
+                        onClearSelection = { selectedInstance = null },
+                        onSelectInstance = { selectedInstance = it },
+                        onToggleTask = onToggleTask,
+                        onLaunchApp = onLaunchApp,
+                        onQuickCancel = { inst ->
+                            onQuickCancelSession(inst)
+                            selectedInstance = null
+                        },
+                        onQuickMove = { inst ->
+                            selectedInstance = null
+                            movingInstance = inst
+                        },
+                        onEdit = { inst ->
+                            selectedInstance = null
+                            if (inst.course.id > 0L) onEditCourse(inst.course.id)
+                            else onOpenExceptionManager()
+                        },
+                        onDelete = { inst ->
+                            val id = inst.course.id
+                            selectedInstance = null
+                            if (id > 0L) confirmDeleteCourseId = id
+                            else onQuickCancelSession(inst)
+                        },
+                        modifier = Modifier
+                            .width(316.dp)
+                            .fillMaxHeight()
+                            .padding(start = 10.dp, end = 12.dp, top = 8.dp, bottom = 14.dp)
+                    )
+                }
             } else {
                 HorizontalPager(
                     state = pagerState,
@@ -325,8 +402,14 @@ fun ScheduleScreen(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .navigationBarsPadding()
-                .padding(end = 16.dp, bottom = fabBottomPad)
+                .padding(end = if (isExpanded && !todayMode) 334.dp else 16.dp, bottom = fabBottomPad)
         )
+
+        if (!hasSeenHomeGuide) {
+            ScheduleOnboardingOverlay(
+                onDismiss = { ThemePrefs.setHasSeenHomeGuide(context, true) }
+            )
+        }
     }
 
     if (showWeekPicker) {
@@ -455,6 +538,7 @@ fun ScheduleScreen(
     }
 
     selectedInstance?.let { inst ->
+        if (!isExpanded || todayMode) {
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         val relatedTasks = state.tasks.filter { it.courseId == inst.course.id && !it.completed }
         ModalBottomSheet(
@@ -490,6 +574,7 @@ fun ScheduleScreen(
                     else onQuickCancelSession(inst)
                 }
             )
+        }
         }
     }
 
@@ -645,13 +730,25 @@ private fun WeeklyTimetableGrid(
     val showTeacherOnCard by ThemePrefs.showTeacherOnCard.collectAsState()
     val showLocationOnCard by ThemePrefs.showLocationOnCard.collectAsState()
     val showNonCurrentWeek by ThemePrefs.showNonCurrentWeek.collectAsState()
+    val showSaturday by ThemePrefs.showSaturday.collectAsState()
+    val showSunday by ThemePrefs.showSunday.collectAsState()
+    val autoHideEmptyWeekend by ThemePrefs.autoHideEmptyWeekend.collectAsState()
+    val showSectionTime by ThemePrefs.showSectionTime.collectAsState()
+    val headerFontSizeSp by ThemePrefs.headerFontSizeSp.collectAsState()
+    val nonCurrentWeekOpacity by ThemePrefs.nonCurrentWeekOpacity.collectAsState()
+    val cardTextCenterH by ThemePrefs.cardTextCenterH.collectAsState()
+    val cardTextCenterV by ThemePrefs.cardTextCenterV.collectAsState()
+    val showTimeOnCard by ThemePrefs.showTimeOnCard.collectAsState()
+    val showLocationAtPrefix by ThemePrefs.showLocationAtPrefix.collectAsState()
+    val showNoteOnCard by ThemePrefs.showNoteOnCard.collectAsState()
+    val dashedCardBorder by ThemePrefs.dashedCardBorder.collectAsState()
+    val cardBorderUseCourseColor by ThemePrefs.cardBorderUseCourseColor.collectAsState()
     val dockVisible = LocalDockVisible.current
     val hintBottomPad by animateDpAsState(
         targetValue = if (dockVisible) 96.dp else 20.dp,
         animationSpec = spring(dampingRatio = 0.82f, stiffness = 420f),
         label = "hint_bottom_pad"
     )
-    val days = if (state.semesterConfig.showWeekends) (1..7).toList() else (1..5).toList()
     val sectionTimes = state.sectionTimes
     val maxSection = (sectionTimes.maxOfOrNull { it.sectionNumber } ?: 12).coerceAtLeast(8)
     val totalWeeks = state.semesterConfig.totalWeeks.coerceIn(1, 30)
@@ -663,6 +760,12 @@ private fun WeeklyTimetableGrid(
             weekNumber, state.semesterConfig, state.courses, state.sectionTimes,
             state.exceptions, state.daySwaps, includeNonCurrentWeek = showNonCurrentWeek
         )
+    }
+    val occupiedDays = remember(weekMap) {
+        weekMap.filterValues { list -> list.any { !it.isNonCurrentWeek } }.keys
+    }
+    val days = remember(showSaturday, showSunday, autoHideEmptyWeekend, occupiedDays) {
+        resolveVisibleWeekDays(showSaturday, showSunday, autoHideEmptyWeekend, occupiedDays)
     }
     val isWeekEmpty = weekMap.values.all { list -> list.none { !it.isNonCurrentWeek } }
     val nearestActiveWeek = remember(isWeekEmpty, weekNumber, state.courses, totalWeeks) {
@@ -680,7 +783,7 @@ private fun WeeklyTimetableGrid(
     }
     val today = LocalDate.now()
     val rowHeight = rowHeightPref.dp
-    val timeColWidth = 42.dp
+    val timeColWidth = if (showSectionTime) 42.dp else 28.dp
     val stripBg = if (hasWallpaper) colors.card.copy(alpha = 0.68f) else colors.card
     val gridLineColor = if (showGridLines) colors.border.copy(alpha = if (hasWallpaper) 0.25f else 0.42f) else Color.Transparent
 
@@ -717,13 +820,13 @@ private fun WeeklyTimetableGrid(
                 ) {
                     Text(
                         text = WeekMaskUtils.dayOfWeekShortLabel(day) + if (isHoliday) "休" else "",
-                        fontSize = 11.sp,
+                        fontSize = headerFontSizeSp.sp,
                         fontWeight = if (isToday) FontWeight.Bold else FontWeight.Medium,
                         color = if (isToday) Color.White else colors.textPrimary
                     )
                     Text(
                         text = "${date.dayOfMonth}",
-                        fontSize = 10.sp,
+                        fontSize = (headerFontSizeSp - 1).coerceAtLeast(8).sp,
                         color = if (isToday) Color.White.copy(alpha = 0.85f) else colors.textMuted
                     )
                 }
@@ -761,7 +864,7 @@ private fun WeeklyTimetableGrid(
                                 platformStyle = PlatformTextStyle(includeFontPadding = false)
                             )
                         )
-                        if (slot != null) {
+                        if (showSectionTime && slot != null) {
                             Spacer(Modifier.height(1.dp))
                             Text(
                                 text = WeekMaskUtils.formatMinuteOfDay(slot.startMinuteOfDay),
@@ -819,23 +922,31 @@ private fun WeeklyTimetableGrid(
                             val hasTask = !isOffWeek && state.tasks.any { it.courseId == inst.course.id && !it.completed }
 
                             val timeHintFmt = remember { DateTimeFormatter.ofPattern("HH:mm") }
-                            val cardLocLabel = if (inst.isCustomClockTime) {
-                                val range = "${inst.startDateTime.format(timeHintFmt)}-${inst.endDateTime.format(timeHintFmt)}"
-                                if (showLocationOnCard && inst.effectiveLocation.isNotBlank()) "$range · ${inst.effectiveLocation}" else range
-                            } else if (showLocationOnCard) inst.effectiveLocation else ""
+                            val clockRange = "${inst.startDateTime.format(timeHintFmt)}-${inst.endDateTime.format(timeHintFmt)}"
+                            val formattedLoc = if (showLocationOnCard && inst.effectiveLocation.isNotBlank()) {
+                                if (showLocationAtPrefix) "@${inst.effectiveLocation}" else inst.effectiveLocation
+                            } else ""
+                            val cardTimeLabel = if (showTimeOnCard || inst.isCustomClockTime) clockRange else ""
+                            val cardNoteLabel = if (showNoteOnCard) inst.course.note else ""
 
                             if (cluster.all.size == 1) {
                                 CourseGridCard(
                                     name = inst.course.name,
-                                    location = cardLocLabel,
+                                    location = formattedLoc,
                                     teacher = if (showTeacherOnCard) inst.effectiveTeacher else "",
+                                    timeLabel = cardTimeLabel,
+                                    noteText = cardNoteLabel,
                                     badgeText = inst.badgeText,
                                     baseColor = if (isOffWeek) colors.textMuted else parseCourseColor(inst.course.colorHex),
                                     style = cardStyle,
                                     cornerRadiusDp = cornerRadiusPref,
-                                    opacity = if (isOffWeek) 0.48f else cardOpacity,
+                                    opacity = if (isOffWeek) nonCurrentWeekOpacity else cardOpacity,
                                     fontScale = fontScale,
                                     showStripe = showCardStripe,
+                                    centerH = cardTextCenterH,
+                                    centerV = cardTextCenterV,
+                                    dashedBorder = dashedCardBorder,
+                                    borderUseCourseColor = cardBorderUseCourseColor,
                                     isOffWeek = isOffWeek,
                                     hasDot = hasCustomRule || hasTask,
                                     dotColor = if (hasCustomRule) colors.warning else parseCourseColor(inst.course.colorHex),
@@ -870,15 +981,21 @@ private fun WeeklyTimetableGrid(
                                     )
                                     CourseGridCard(
                                         name = inst.course.name,
-                                        location = cardLocLabel,
+                                        location = formattedLoc,
                                         teacher = if (showTeacherOnCard) inst.effectiveTeacher else "",
+                                        timeLabel = cardTimeLabel,
+                                        noteText = cardNoteLabel,
                                         badgeText = inst.badgeText,
                                         baseColor = if (isOffWeek) colors.textMuted else parseCourseColor(inst.course.colorHex),
                                         style = cardStyle,
                                         cornerRadiusDp = cornerRadiusPref,
-                                        opacity = if (isOffWeek) 0.48f else cardOpacity,
+                                        opacity = if (isOffWeek) nonCurrentWeekOpacity else cardOpacity,
                                         fontScale = fontScale,
                                         showStripe = showCardStripe,
+                                        centerH = cardTextCenterH,
+                                        centerV = cardTextCenterV,
+                                        dashedBorder = dashedCardBorder,
+                                        borderUseCourseColor = cardBorderUseCourseColor,
                                         isOffWeek = isOffWeek,
                                         hasDot = false,
                                         maxNameLines = if (span >= 2) 4 else 2,
@@ -924,17 +1041,30 @@ private fun WeeklyTimetableGrid(
                             val hasCustomRule = !isOffWeek && inst.course.overrideAutomation
                             val hasTask = !isOffWeek && state.tasks.any { it.courseId == inst.course.id && !it.completed }
 
+                            val timeHintFmt2 = remember { DateTimeFormatter.ofPattern("HH:mm") }
+                            val sideLoc = if (showLocationOnCard && inst.effectiveLocation.isNotBlank()) {
+                                if (showLocationAtPrefix) "@${inst.effectiveLocation}" else inst.effectiveLocation
+                            } else ""
+                            val sideTime = if (showTimeOnCard || inst.isCustomClockTime) {
+                                "${inst.startDateTime.format(timeHintFmt2)}-${inst.endDateTime.format(timeHintFmt2)}"
+                            } else ""
                             CourseGridCard(
                                 name = inst.course.name,
-                                location = if (showLocationOnCard) inst.effectiveLocation else "",
+                                location = sideLoc,
                                 teacher = if (showTeacherOnCard) inst.effectiveTeacher else "",
+                                timeLabel = sideTime,
+                                noteText = if (showNoteOnCard) inst.course.note else "",
                                 badgeText = inst.badgeText,
                                 baseColor = if (isOffWeek) colors.textMuted else parseCourseColor(inst.course.colorHex),
                                 style = cardStyle,
                                 cornerRadiusDp = cornerRadiusPref,
-                                opacity = if (isOffWeek) 0.48f else cardOpacity,
+                                opacity = if (isOffWeek) nonCurrentWeekOpacity else cardOpacity,
                                 fontScale = fontScale * (if (slot.laneCount > 1) 0.88f else 1f),
                                 showStripe = showCardStripe,
+                                centerH = cardTextCenterH,
+                                centerV = cardTextCenterV,
+                                dashedBorder = dashedCardBorder,
+                                borderUseCourseColor = cardBorderUseCourseColor,
                                 isOffWeek = isOffWeek,
                                 hasDot = hasCustomRule || hasTask,
                                 dotColor = if (hasCustomRule) colors.warning else parseCourseColor(inst.course.colorHex),
@@ -1024,6 +1154,18 @@ private fun computeOverlapClusters(classes: List<ResolvedClassInstance>): List<S
     }
 }
 
+internal fun resolveVisibleWeekDays(
+    showSaturday: Boolean,
+    showSunday: Boolean,
+    autoHideEmptyWeekend: Boolean,
+    occupiedDays: Set<Int>
+): List<Int> {
+    val result = mutableListOf(1, 2, 3, 4, 5)
+    if (showSaturday && (!autoHideEmptyWeekend || 6 in occupiedDays)) result.add(6)
+    if (showSunday && (!autoHideEmptyWeekend || 7 in occupiedDays)) result.add(7)
+    return result
+}
+
 /**
  * Refined, customizable timetable course card supporting 4 distinct visual styles:
  * GLASS (琉璃磨砂), SOFT (柔彩渐变), SOLID (鲜明纯色), OUTLINE (极简线框).
@@ -1041,6 +1183,12 @@ fun CourseGridCard(
     fontScale: Float,
     showStripe: Boolean,
     modifier: Modifier = Modifier,
+    timeLabel: String = "",
+    noteText: String = "",
+    centerH: Boolean = false,
+    centerV: Boolean = false,
+    dashedBorder: Boolean = false,
+    borderUseCourseColor: Boolean = true,
     isOffWeek: Boolean = false,
     hasDot: Boolean = false,
     dotColor: Color = baseColor,
@@ -1100,6 +1248,9 @@ fun CourseGridCard(
     }
     val borderBrush: Brush = when {
         isOffWeek -> Brush.linearGradient(listOf(colors.border.copy(alpha = 0.55f), colors.border.copy(alpha = 0.35f)))
+        !borderUseCourseColor -> Brush.linearGradient(
+            listOf(colors.border.copy(alpha = if (colors.isDark) 0.7f else 0.9f), colors.border.copy(alpha = 0.45f))
+        )
         style == CourseCardStyle.GLASS && windowEffect == WindowEffectMode.LIQUID_GLASS -> {
             liquidGlassRimBrush(colors.isDark, glassStyle)
         }
@@ -1108,7 +1259,7 @@ fun CourseGridCard(
             else listOf(Color.White.copy(alpha = 0.85f), baseColor.copy(alpha = 0.25f))
         )
         style == CourseCardStyle.SOFT -> Brush.linearGradient(
-            listOf(baseColor.copy(alpha = 0.14f), baseColor.copy(alpha = 0.06f))
+            listOf(baseColor.copy(alpha = 0.24f), baseColor.copy(alpha = 0.12f))
         )
         style == CourseCardStyle.SOLID -> Brush.linearGradient(
             listOf(Color.White.copy(alpha = 0.24f), baseColor.copy(alpha = 0.12f))
@@ -1132,16 +1283,43 @@ fun CourseGridCard(
     }
 
     val renderStripe = showStripe && style != CourseCardStyle.SOLID && style != CourseCardStyle.OUTLINE
-    val footerText = listOfNotNull(
+    val footerParts = listOfNotNull(
+        timeLabel.takeIf { it.isNotBlank() },
         location.takeIf { it.isNotBlank() },
-        teacher.takeIf { it.isNotBlank() }
-    ).joinToString(" · ")
+        teacher.takeIf { it.isNotBlank() },
+        noteText.takeIf { it.isNotBlank() }
+    )
+    val footerText = footerParts.joinToString("\n")
+    val hAlign = if (centerH) Alignment.CenterHorizontally else Alignment.Start
+    val textAlign = if (centerH) TextAlign.Center else TextAlign.Start
+    val dashedStrokeColor = when {
+        isOffWeek -> colors.textMuted.copy(alpha = 0.5f)
+        !borderUseCourseColor -> colors.border
+        else -> baseColor.copy(alpha = 0.65f)
+    }
 
     Box(
         modifier = modifier
             .clip(shape)
             .background(bgBrush)
-            .border(borderWidth, borderBrush, shape)
+            .then(
+                if (dashedBorder) {
+                    Modifier.drawBehind {
+                        val strokePx = borderWidth.toPx()
+                        val rPx = cornerRadiusDp.dp.toPx()
+                        drawRoundRect(
+                            color = dashedStrokeColor,
+                            cornerRadius = CornerRadius(rPx, rPx),
+                            style = Stroke(
+                                width = strokePx,
+                                pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 7f), 0f)
+                            )
+                        )
+                    }
+                } else {
+                    Modifier.border(borderWidth, borderBrush, shape)
+                }
+            )
     ) {
         if (renderStripe) {
             Box(
@@ -1171,12 +1349,14 @@ fun CourseGridCard(
                     top = 5.dp,
                     bottom = 5.dp
                 ),
-            verticalArrangement = Arrangement.SpaceBetween
+            horizontalAlignment = hAlign,
+            verticalArrangement = if (centerV) Arrangement.Center else Arrangement.SpaceBetween
         ) {
-            Column {
+            Column(horizontalAlignment = hAlign) {
                 badgeText?.let { badge ->
                     Text(
                         text = badge,
+                        textAlign = textAlign,
                         style = TextStyle(
                             color = if (style == CourseCardStyle.SOLID && !isOffWeek) Color.White.copy(alpha = 0.92f) else if (isOffWeek) colors.textMuted else lerp(baseColor, Color.Black, 0.18f),
                             fontSize = (7.8f * fontScale).sp,
@@ -1189,6 +1369,7 @@ fun CourseGridCard(
                 }
                 Text(
                     text = name,
+                    textAlign = textAlign,
                     style = TextStyle(
                         color = titleColor,
                         fontSize = (10.2f * fontScale).sp,
@@ -1201,15 +1382,17 @@ fun CourseGridCard(
                 )
             }
             if (footerText.isNotBlank()) {
+                if (centerV) Spacer(Modifier.height(2.dp))
                 Text(
                     text = footerText,
+                    textAlign = textAlign,
                     style = TextStyle(
                         color = subColor,
-                        fontSize = (8.3f * fontScale).sp,
+                        fontSize = (8.1f * fontScale).sp,
                         lineHeight = (9.8f * fontScale).sp,
                         platformStyle = PlatformTextStyle(includeFontPadding = false)
                     ),
-                    maxLines = 2,
+                    maxLines = 3,
                     overflow = TextOverflow.Ellipsis
                 )
             }
@@ -1806,5 +1989,244 @@ private fun WeekQuickToolTile(
             Icon(icon, contentDescription = label, tint = colors.textPrimary, modifier = Modifier.size(20.dp))
         }
         Text(label, fontSize = 11.5.sp, color = colors.textSecondary, fontWeight = FontWeight.Medium)
+    }
+}
+
+@Composable
+private fun ExpandedSideDetailPane(
+    state: AppUiState,
+    selectedInstance: ResolvedClassInstance?,
+    onClearSelection: () -> Unit,
+    onSelectInstance: (ResolvedClassInstance) -> Unit,
+    onToggleTask: (CourseTaskEntity) -> Unit,
+    onLaunchApp: (String) -> Unit,
+    onQuickCancel: (ResolvedClassInstance) -> Unit,
+    onQuickMove: (ResolvedClassInstance) -> Unit,
+    onEdit: (ResolvedClassInstance) -> Unit,
+    onDelete: (ResolvedClassInstance) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = LocalPureColors.current
+    PureCard(cornerRadius = 22.dp, modifier = modifier) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(vertical = 8.dp)
+        ) {
+            if (selectedInstance != null) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("课程详情", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = colors.textSecondary)
+                    TextButton(onClick = onClearSelection) {
+                        Text("返回今日", fontSize = 12.sp, color = colors.accent)
+                    }
+                }
+                val relatedTasks = state.tasks.filter { it.courseId == selectedInstance.course.id && !it.completed }
+                CourseDetailSheetContent(
+                    instance = selectedInstance,
+                    relatedTasks = relatedTasks,
+                    onToggleTask = onToggleTask,
+                    onLaunchApp = onLaunchApp,
+                    onQuickCancel = { onQuickCancel(selectedInstance) },
+                    onQuickMove = { onQuickMove(selectedInstance) },
+                    onEdit = { onEdit(selectedInstance) },
+                    onDelete = { onDelete(selectedInstance) }
+                )
+            } else {
+                val today = remember { LocalDate.now() }
+                val todayClasses = remember(
+                    today, state.semesterConfig, state.courses, state.sectionTimes, state.exceptions, state.daySwaps
+                ) {
+                    ScheduleCalculator.getClassesForDate(
+                        today, state.semesterConfig, state.courses, state.sectionTimes, state.exceptions, state.daySwaps
+                    )
+                }
+                val fmt = remember { DateTimeFormatter.ofPattern("HH:mm") }
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text("今日安排", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary)
+                    Text(
+                        text = "${today.monthValue}月${today.dayOfMonth}日 ${WeekMaskUtils.dayOfWeekLabel(today.dayOfWeek.value)} · ${todayClasses.size} 节课",
+                        fontSize = 12.sp,
+                        color = colors.textSecondary
+                    )
+                    if (todayClasses.isEmpty()) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(colors.cardSubtle)
+                                .padding(16.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text("今天没有课程，点击左侧任意课程查看详情", fontSize = 12.5.sp, color = colors.textMuted, textAlign = TextAlign.Center)
+                        }
+                    } else {
+                        todayClasses.forEach { inst ->
+                            val c = parseCourseColor(inst.course.colorHex)
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(colors.cardSubtle)
+                                    .clickable { onSelectInstance(inst) }
+                                    .padding(10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .width(3.5.dp)
+                                        .height(34.dp)
+                                        .clip(RoundedCornerShape(2.dp))
+                                        .background(c)
+                                )
+                                Spacer(Modifier.width(10.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(inst.course.name, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(
+                                        listOfNotNull(
+                                            "${inst.startDateTime.format(fmt)}-${inst.endDateTime.format(fmt)}",
+                                            inst.effectiveLocation.takeIf { it.isNotBlank() }
+                                        ).joinToString(" · "),
+                                        fontSize = 11.sp,
+                                        color = colors.textSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    val pendingTasks = state.tasks.filter { !it.completed }.take(5)
+                    if (pendingTasks.isNotEmpty()) {
+                        Spacer(Modifier.height(4.dp))
+                        Text("待办 (${pendingTasks.size})", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary)
+                        pendingTasks.forEach { task ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { onToggleTask(task) }
+                                    .padding(vertical = 6.dp, horizontal = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = GlintIcons.CheckBoxEmpty,
+                                    contentDescription = null,
+                                    tint = colors.accent,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(task.title, fontSize = 12.5.sp, color = colors.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ScheduleOnboardingOverlay(onDismiss: () -> Unit) {
+    val colors = LocalPureColors.current
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.45f))
+            .clickable(onClick = onDismiss),
+        contentAlignment = Alignment.Center
+    ) {
+        PureCard(
+            cornerRadius = 26.dp,
+            backgroundColor = colors.card,
+            modifier = Modifier
+                .padding(horizontal = 24.dp)
+                .clickable(enabled = false) {}
+        ) {
+            Column(
+                modifier = Modifier.padding(22.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(colors.accentSoft),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(GlintIcons.Sparkles, null, tint = colors.accent, modifier = Modifier.size(20.dp))
+                    }
+                    Column {
+                        Text("欢迎使用琉课", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary)
+                        Text("30 秒了解主界面常用操作", fontSize = 12.sp, color = colors.textSecondary)
+                    }
+                }
+
+                OnboardingTipRow(
+                    step = "1",
+                    title = "左上角「第 X 周 ▾」",
+                    desc = "点击弹出快捷面板：滑块切周、改上课时间、调外观与暗黑模式。"
+                )
+                OnboardingTipRow(
+                    step = "2",
+                    title = "右上角「调休 / 导入 / 日视图」",
+                    desc = "管理放假时间段与精确时间考试、232+ 高校一键导入、切换今日日程。"
+                )
+                OnboardingTipRow(
+                    step = "3",
+                    title = "课表网格手势",
+                    desc = "左右滑动切换周次，点空白格子直接加课，点课程卡片停课、调课或记作业。"
+                )
+
+                Button(
+                    onClick = onDismiss,
+                    modifier = Modifier.fillMaxWidth().height(44.dp),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Text("知道了，开始使用", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                }
+                Text(
+                    text = "以后可随时在「设置 → 主页操作指引」重新查看",
+                    fontSize = 11.sp,
+                    color = colors.textMuted,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun OnboardingTipRow(step: String, title: String, desc: String) {
+    val colors = LocalPureColors.current
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.Top
+    ) {
+        Box(
+            modifier = Modifier
+                .size(24.dp)
+                .clip(CircleShape)
+                .background(colors.accent),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(step, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.White)
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
+            Text(desc, fontSize = 12.sp, lineHeight = 17.sp, color = colors.textSecondary)
+        }
     }
 }

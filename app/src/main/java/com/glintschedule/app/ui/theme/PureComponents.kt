@@ -535,6 +535,59 @@ fun PureBottomDock(
 }
 
 @Composable
+fun PureLabeledActionButton(
+    icon: ImageVector,
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    horizontal: Boolean = false,
+    tint: Color? = null
+) {
+    val colors = LocalPureColors.current
+    val fg = tint ?: colors.textPrimary
+    val shape = RoundedCornerShape(12.dp)
+    if (horizontal) {
+        Row(
+            modifier = modifier
+                .clip(shape)
+                .background(colors.cardSubtle.copy(alpha = 0.72f))
+                .clickable(onClick = onClick)
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Icon(imageVector = icon, contentDescription = label, tint = fg, modifier = Modifier.size(16.dp))
+            Text(
+                text = label,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                color = fg,
+                maxLines = 1
+            )
+        }
+    } else {
+        Column(
+            modifier = modifier
+                .clip(shape)
+                .clickable(onClick = onClick)
+                .padding(horizontal = 7.dp, vertical = 4.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Icon(imageVector = icon, contentDescription = label, tint = fg, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.height(1.dp))
+            Text(
+                text = label,
+                fontSize = 9.5.sp,
+                fontWeight = FontWeight.Medium,
+                color = colors.textSecondary,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
 fun PureSquircleFab(
     icon: ImageVector,
     contentDescription: String,

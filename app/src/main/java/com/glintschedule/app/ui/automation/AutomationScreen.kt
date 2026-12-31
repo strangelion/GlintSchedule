@@ -35,6 +35,7 @@ import com.glintschedule.app.data.repository.AutomationRuleResolver
 import com.glintschedule.app.model.PostClassActionConfig
 import com.glintschedule.app.model.PreClassActionConfig
 import com.glintschedule.app.ui.schedule.AppUiState
+import com.glintschedule.app.ui.theme.AdaptiveCenteredColumn
 import com.glintschedule.app.ui.theme.GlintIcons
 import com.glintschedule.app.ui.theme.LocalPureColors
 import com.glintschedule.app.ui.theme.PureCard
@@ -80,7 +81,7 @@ fun AutomationScreen(
     Column(modifier = Modifier.fillMaxSize()) {
         PureHeaderBar(
             title = "自动化",
-            subtitle = "静音 · 勿扰 · 亮度 · 雹冻结联动",
+            subtitle = "静音 · 勿扰 · 亮度 · 多冻结工具联动",
             actions = {
                 PureIconActionButton(
                     icon = GlintIcons.Shield,
@@ -91,6 +92,7 @@ fun AutomationScreen(
             }
         )
 
+        AdaptiveCenteredColumn(maxWidth = 720.dp, modifier = Modifier.weight(1f)) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -179,6 +181,7 @@ fun AutomationScreen(
                 }
             }
             Spacer(Modifier.height(16.dp))
+        }
         }
     }
 }

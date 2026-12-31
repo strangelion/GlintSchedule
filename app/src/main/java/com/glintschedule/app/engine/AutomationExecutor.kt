@@ -11,6 +11,7 @@ import com.glintschedule.app.data.repository.ScheduleRepository
 import com.glintschedule.app.model.AppLaunchMode
 import com.glintschedule.app.model.AudioAction
 import com.glintschedule.app.model.CampusAppPresets
+import com.glintschedule.app.model.FreezerBackend
 import com.glintschedule.app.model.HailPostAction
 import com.glintschedule.app.model.HailPreAction
 import com.glintschedule.app.model.PostClassActionConfig
@@ -71,7 +72,7 @@ class AutomationExecutor(
             config.appLaunchMode == AppLaunchMode.AUTO_LAUNCH_IF_PERMITTED &&
             Settings.canDrawOverlays(context)
         ) {
-            if (launchOrUnfreezeApp(config.targetAppPackage)) {
+            if (launchOrUnfreezeApp(config.targetAppPackage, config.freezerBackend)) {
                 notes.add("已拉起 ${config.targetAppLabel ?: "目标应用"}")
             }
         }
@@ -153,101 +154,40 @@ class AutomationExecutor(
     }
 
     private fun executeHailPreAction(config: PreClassActionConfig, notes: MutableList<String>) {
-        when (config.hailAction) {
-            HailPreAction.NONE -> Unit
-            HailPreAction.UNFREEZE_PACKAGE -> {
-                val pkg = config.hailTargetPackage?.takeIf { it.isNotBlank() } ?: config.targetAppPackage
-                if (pkg.isNullOrBlank()) {
-                    notes.add("雹联动：未选择目标应用")
-                    return
-                }
-                if (dispatchHailIntent("com.aistra.hail.action.UNFREEZE", "package" to pkg, "hail://unfreeze?package=$pkg")) {
-                    notes.add("已通过雹解冻 ${config.hailTargetLabel ?: config.targetAppLabel ?: pkg}")
-                } else {
-                    notes.add("未能调用雹（请确认已安装雹并授权）")
-                }
-            }
-            HailPreAction.LAUNCH_PACKAGE -> {
-                val pkg = config.hailTargetPackage?.takeIf { it.isNotBlank() } ?: config.targetAppPackage
-                if (pkg.isNullOrBlank()) {
-                    notes.add("雹联动：未选择目标应用")
-                    return
-                }
-                if (dispatchHailIntent("com.aistra.hail.action.LAUNCH", "package" to pkg, "hail://launch?package=$pkg")) {
-                    notes.add("已通过雹解冻并启动 ${config.hailTargetLabel ?: config.targetAppLabel ?: pkg}")
-                } else {
-                    notes.add("未能调用雹（请确认已安装雹并授权）")
-                }
-            }
-            HailPreAction.UNFREEZE_TAG -> {
-                val tag = config.hailTagName.trim().ifEmpty { "上课" }
-                if (dispatchHailIntent("com.aistra.hail.action.UNFREEZE_TAG", "tag" to tag, "hail://unfreeze_tag?tag=${Uri.encode(tag)}")) {
-                    notes.add("已通过雹解冻标签「$tag」")
-                } else {
-                    notes.add("未能调用雹解冻标签「$tag」")
-                }
-            }
+        val pkg = config.hailTargetPackage?.takeIf { it.isNotBlank() } ?: config.targetAppPackage
+        val op = when (config.hailAction) {
+            HailPreAction.NONE -> return
+            HailPreAction.UNFREEZE_PACKAGE -> FreezerOp.UNFREEZE
+            HailPreAction.LAUNCH_PACKAGE -> FreezerOp.LAUNCH
+            HailPreAction.UNFREEZE_TAG -> FreezerOp.UNFREEZE_TAG
         }
+        val res = AppFreezerBridge.execute(
+            context = context,
+            preferred = config.freezerBackend,
+            op = op,
+            packageName = pkg,
+            tagName = config.hailTagName
+        )
+        notes.add(res.message)
     }
 
     private fun executeHailPostAction(config: PostClassActionConfig, notes: MutableList<String>) {
-        when (config.hailAction) {
-            HailPostAction.NONE -> Unit
-            HailPostAction.FREEZE_PACKAGE -> {
-                val pkg = config.hailTargetPackage?.takeIf { it.isNotBlank() } ?: config.targetAppPackage
-                if (pkg.isNullOrBlank()) {
-                    notes.add("雹联动：未选择待冻结应用")
-                    return
-                }
-                if (dispatchHailIntent("com.aistra.hail.action.FREEZE", "package" to pkg, "hail://freeze?package=$pkg")) {
-                    notes.add("已通过雹冻结 ${config.hailTargetLabel ?: config.targetAppLabel ?: pkg}")
-                } else {
-                    notes.add("未能调用雹冻结应用")
-                }
-            }
-            HailPostAction.FREEZE_TAG -> {
-                val tag = config.hailTagName.trim().ifEmpty { "上课" }
-                if (dispatchHailIntent("com.aistra.hail.action.FREEZE_TAG", "tag" to tag, "hail://freeze_tag?tag=${Uri.encode(tag)}")) {
-                    notes.add("已通过雹冻结标签「$tag」")
-                } else {
-                    notes.add("未能调用雹冻结标签「$tag」")
-                }
-            }
-            HailPostAction.FREEZE_AUTO -> {
-                if (dispatchHailIntent("com.aistra.hail.action.FREEZE_AUTO", null, null)) {
-                    notes.add("已触发雹自动冻结")
-                } else {
-                    notes.add("未能触发雹自动冻结")
-                }
-            }
-            HailPostAction.FREEZE_NON_WHITELISTED -> {
-                if (dispatchHailIntent("com.aistra.hail.action.FREEZE_NON_WHITELISTED", null, "hail://freeze_non_whitelisted")) {
-                    notes.add("已通过雹冻结非白名单应用")
-                } else {
-                    notes.add("未能调用雹冻结非白名单应用")
-                }
-            }
+        val pkg = config.hailTargetPackage?.takeIf { it.isNotBlank() } ?: config.targetAppPackage
+        val op = when (config.hailAction) {
+            HailPostAction.NONE -> return
+            HailPostAction.FREEZE_PACKAGE -> FreezerOp.FREEZE
+            HailPostAction.FREEZE_TAG -> FreezerOp.FREEZE_TAG
+            HailPostAction.FREEZE_AUTO -> FreezerOp.FREEZE_AUTO
+            HailPostAction.FREEZE_NON_WHITELISTED -> FreezerOp.FREEZE_NON_WHITELISTED
         }
-    }
-
-    private fun dispatchHailIntent(
-        action: String,
-        extra: Pair<String, String>?,
-        fallbackUri: String?
-    ): Boolean {
-        val actionIntent = Intent(action).apply {
-            `package` = CampusAppPresets.PKG_HAIL
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            if (extra != null) putExtra(extra.first, extra.second)
-        }
-        if (runCatching { context.startActivity(actionIntent) }.isSuccess) return true
-        if (fallbackUri != null) {
-            val uriIntent = Intent(Intent.ACTION_VIEW, Uri.parse(fallbackUri)).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            return runCatching { context.startActivity(uriIntent) }.isSuccess
-        }
-        return false
+        val res = AppFreezerBridge.execute(
+            context = context,
+            preferred = config.freezerBackend,
+            op = op,
+            packageName = pkg,
+            tagName = config.hailTagName
+        )
+        notes.add(res.message)
     }
 
     fun launchTargetApp(packageName: String): Boolean = launchOrUnfreezeApp(packageName)
@@ -312,50 +252,28 @@ class AutomationExecutor(
         }
     }
 
-    fun dispatchHailDirect(action: String, packageName: String?, tagName: String?): Result<String> {
-        if (!isPackageInstalled(CampusAppPresets.PKG_HAIL)) {
-            return Result.failure(IllegalStateException("未安装雹（Hail）"))
+    fun dispatchHailDirect(
+        action: String,
+        packageName: String?,
+        tagName: String?,
+        backend: FreezerBackend = FreezerBackend.AUTO
+    ): Result<String> {
+        val op = when (action.uppercase()) {
+            "FREEZE" -> FreezerOp.FREEZE
+            "UNFREEZE" -> FreezerOp.UNFREEZE
+            "LAUNCH" -> FreezerOp.LAUNCH
+            "FREEZE_TAG" -> FreezerOp.FREEZE_TAG
+            "UNFREEZE_TAG" -> FreezerOp.UNFREEZE_TAG
+            "FREEZE_AUTO" -> FreezerOp.FREEZE_AUTO
+            "FREEZE_NON_WHITELISTED" -> FreezerOp.FREEZE_NON_WHITELISTED
+            else -> return Result.failure(IllegalArgumentException("不支持的冻结操作：$action"))
         }
-        val ok = when (action.uppercase()) {
-            "FREEZE" -> {
-                if (packageName.isNullOrBlank()) return Result.failure(IllegalArgumentException("缺少 packageName"))
-                dispatchHailIntent("com.aistra.hail.action.FREEZE", "package" to packageName, "hail://freeze?package=$packageName")
-            }
-            "UNFREEZE" -> {
-                if (packageName.isNullOrBlank()) return Result.failure(IllegalArgumentException("缺少 packageName"))
-                dispatchHailIntent("com.aistra.hail.action.UNFREEZE", "package" to packageName, "hail://unfreeze?package=$packageName")
-            }
-            "LAUNCH" -> {
-                if (packageName.isNullOrBlank()) return Result.failure(IllegalArgumentException("缺少 packageName"))
-                dispatchHailIntent("com.aistra.hail.action.LAUNCH", "package" to packageName, "hail://launch?package=$packageName")
-            }
-            "FREEZE_TAG" -> {
-                val tag = tagName?.takeIf { it.isNotBlank() } ?: "上课"
-                dispatchHailIntent("com.aistra.hail.action.FREEZE_TAG", "tag" to tag, "hail://freeze_tag?tag=$tag")
-            }
-            "UNFREEZE_TAG" -> {
-                val tag = tagName?.takeIf { it.isNotBlank() } ?: "上课"
-                dispatchHailIntent("com.aistra.hail.action.UNFREEZE_TAG", "tag" to tag, "hail://unfreeze_tag?tag=$tag")
-            }
-            "FREEZE_AUTO" -> dispatchHailIntent("com.aistra.hail.action.FREEZE_AUTO", null, "hail://freeze_auto")
-            else -> return Result.failure(IllegalArgumentException("不支持的雹操作：$action"))
-        }
-        return if (ok) Result.success("已触发雹操作：$action")
-        else Result.failure(IllegalStateException("调用雹失败，请确认已在雹中开启外部调用"))
+        val res = AppFreezerBridge.execute(context, backend, op, packageName, tagName)
+        return if (res.ok) Result.success(res.message) else Result.failure(IllegalStateException(res.message))
     }
 
-    fun launchOrUnfreezeApp(packageName: String): Boolean {
-        val launchIntent = context.packageManager.getLaunchIntentForPackage(packageName)
-        if (launchIntent != null) {
-            launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            if (runCatching { context.startActivity(launchIntent) }.isSuccess) return true
-        }
-        // Fallback: if app is frozen/disabled and Hail is installed, ask Hail to unfreeze & launch it
-        if (isPackageInstalled(CampusAppPresets.PKG_HAIL)) {
-            return dispatchHailIntent("com.aistra.hail.action.LAUNCH", "package" to packageName, "hail://launch?package=$packageName")
-        }
-        return false
-    }
+    fun launchOrUnfreezeApp(packageName: String, backend: FreezerBackend = FreezerBackend.AUTO): Boolean =
+        AppFreezerBridge.launchOrUnfreezeApp(context, packageName, backend)
 
     private fun applyPreClassAudio(
         sessionKey: String,

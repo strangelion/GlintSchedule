@@ -24,7 +24,20 @@ class ThemeCssCodecTest {
             showTeacher = true,
             showLocation = true,
             wallpaperDimAlpha = 0.28f,
-            paletteHexes = listOf("#112233", "#445566", "#778899")
+            paletteHexes = listOf("#112233", "#445566", "#778899"),
+            showSaturday = false,
+            showSunday = true,
+            autoHideEmptyWeekend = true,
+            showSectionTime = false,
+            headerFontSizeSp = 13,
+            nonCurrentWeekOpacity = 0.35f,
+            cardTextCenterH = true,
+            cardTextCenterV = true,
+            showTimeOnCard = true,
+            showLocationAtPrefix = true,
+            showNoteOnCard = true,
+            dashedCardBorder = true,
+            cardBorderUseCourseColor = false
         )
         val css = ThemeCssCodec.toCss(original)
         val parsed = ThemeCssCodec.parseCss(css)
@@ -44,6 +57,19 @@ class ThemeCssCodecTest {
         assertEquals(original.showLocation, parsed.sheet.showLocation)
         assertEquals(original.wallpaperDimAlpha, parsed.sheet.wallpaperDimAlpha, 0.01f)
         assertEquals(original.paletteHexes, parsed.sheet.paletteHexes)
+        assertEquals(original.showSaturday, parsed.sheet.showSaturday)
+        assertEquals(original.showSunday, parsed.sheet.showSunday)
+        assertEquals(original.autoHideEmptyWeekend, parsed.sheet.autoHideEmptyWeekend)
+        assertEquals(original.showSectionTime, parsed.sheet.showSectionTime)
+        assertEquals(original.headerFontSizeSp, parsed.sheet.headerFontSizeSp)
+        assertEquals(original.nonCurrentWeekOpacity, parsed.sheet.nonCurrentWeekOpacity, 0.01f)
+        assertEquals(original.cardTextCenterH, parsed.sheet.cardTextCenterH)
+        assertEquals(original.cardTextCenterV, parsed.sheet.cardTextCenterV)
+        assertEquals(original.showTimeOnCard, parsed.sheet.showTimeOnCard)
+        assertEquals(original.showLocationAtPrefix, parsed.sheet.showLocationAtPrefix)
+        assertEquals(original.showNoteOnCard, parsed.sheet.showNoteOnCard)
+        assertEquals(original.dashedCardBorder, parsed.sheet.dashedCardBorder)
+        assertEquals(original.cardBorderUseCourseColor, parsed.sheet.cardBorderUseCourseColor)
     }
 
     @Test

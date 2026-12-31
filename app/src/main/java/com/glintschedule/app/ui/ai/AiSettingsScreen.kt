@@ -52,6 +52,7 @@ import com.glintschedule.app.ai.AiProviderType
 import com.glintschedule.app.control.DeviceScreenshotReader
 import com.glintschedule.app.control.GlintAccessibilityRuntime
 import com.glintschedule.app.ui.automation.SwitchRow
+import com.glintschedule.app.ui.theme.AdaptiveCenteredColumn
 import com.glintschedule.app.ui.theme.GlintIcons
 import com.glintschedule.app.ui.theme.LocalPureColors
 import com.glintschedule.app.ui.theme.PureCard
@@ -116,6 +117,7 @@ fun AiSettingsScreen(onBack: () -> Unit) {
             onBack = onBack
         )
 
+        AdaptiveCenteredColumn(maxWidth = 720.dp, modifier = Modifier.weight(1f)) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -448,6 +450,7 @@ fun AiSettingsScreen(onBack: () -> Unit) {
                     }
                 }
             }
+        }
         }
     }
 }

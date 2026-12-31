@@ -1,5 +1,10 @@
 package com.glintschedule.app.ui.schedule
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -19,15 +24,20 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -45,9 +55,10 @@ import com.glintschedule.app.data.db.CourseExceptionEntity
 import com.glintschedule.app.data.db.CourseExceptionType
 import com.glintschedule.app.data.db.DaySwapEntity
 import com.glintschedule.app.data.db.DaySwapMode
-import com.glintschedule.app.ui.theme.GlintCalendarDialog
+import com.glintschedule.app.ui.theme.AdaptiveCenteredColumn
 import com.glintschedule.app.ui.theme.GlintIcons
-import com.glintschedule.app.ui.theme.GlintTimePickerDialog
+import com.glintschedule.app.ui.theme.GlintInlineDateTimeRow
+import com.glintschedule.app.ui.theme.GlintPillChip
 import com.glintschedule.app.ui.theme.LocalPureColors
 import com.glintschedule.app.ui.theme.PureCard
 import com.glintschedule.app.ui.theme.PureHeaderBar
@@ -118,6 +129,7 @@ fun ExceptionManagerScreen(
 
     Column(modifier = Modifier.fillMaxSize().background(colors.canvas)) {
         PureHeaderBar(title = "调课 · 调休 · 考试管理", onBack = onBack)
+        AdaptiveCenteredColumn(maxWidth = 720.dp, modifier = Modifier.weight(1f)) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(14.dp),
@@ -298,320 +310,357 @@ fun ExceptionManagerScreen(
                 }
             }
         }
+        }
     }
 
     if (showAddSwapDialog) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         var startDate by remember { mutableStateOf(today) }
         var endDate by remember { mutableStateOf(today) }
-        var pickStart by remember { mutableStateOf(false) }
-        var pickEnd by remember { mutableStateOf(false) }
+        var expandedSlot by remember { mutableStateOf<String?>("start") }
         var mode by remember { mutableStateOf(DaySwapMode.HOLIDAY) }
         var sourceDay by remember { mutableIntStateOf(1) }
         var label by remember { mutableStateOf("") }
-
         val dayCount = ChronoUnit.DAYS.between(startDate, endDate).coerceAtLeast(0L).toInt() + 1
 
-        AlertDialog(
+        ModalBottomSheet(
             onDismissRequest = { showAddSwapDialog = false },
-            containerColor = colors.card,
-            shape = RoundedCornerShape(24.dp),
-            titleContentColor = colors.textPrimary,
-            textContentColor = colors.textSecondary,
-            title = { Text("添加放假 / 调休", fontSize = 17.sp, fontWeight = FontWeight.Bold) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        DaySwapMode.entries.forEach { m ->
-                            PureSelectablePill(selected = mode == m, onClick = { mode = m }, label = m.label)
-                        }
+            sheetState = sheetState,
+            containerColor = colors.canvas,
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 18.dp)
+                    .padding(bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .background(colors.card)
+                            .clickable { showAddSwapDialog = false },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(GlintIcons.Close, contentDescription = "取消", tint = colors.textPrimary, modifier = Modifier.size(19.dp))
                     }
-                    if (mode == DaySwapMode.HOLIDAY) {
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(
-                                onClick = { pickStart = true },
-                                modifier = Modifier.weight(1f),
-                                shape = RoundedCornerShape(10.dp),
-                                border = BorderStroke(1.dp, colors.border),
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
-                            ) {
-                                Text("起：$startDate", fontSize = 11.5.sp, color = colors.textPrimary)
-                            }
-                            OutlinedButton(
-                                onClick = { pickEnd = true },
-                                modifier = Modifier.weight(1f),
-                                shape = RoundedCornerShape(10.dp),
-                                border = BorderStroke(1.dp, colors.border),
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
-                            ) {
-                                Text("止：$endDate", fontSize = 11.5.sp, color = colors.textPrimary)
-                            }
-                        }
-                        Text(
-                            text = if (dayCount > 60) "单次最多支持 60 天（当前 $dayCount 天，将截断为前 60 天）" else "将停课共 $dayCount 天",
-                            fontSize = 11.5.sp,
-                            color = colors.accent,
-                            fontWeight = FontWeight.Medium
-                        )
-                    } else {
-                        OutlinedButton(
-                            onClick = { pickStart = true },
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(10.dp),
-                            border = BorderStroke(1.dp, colors.border)
-                        ) {
-                            Text("调休日期：$startDate（点击修改）", fontSize = 12.5.sp, color = colors.textPrimary)
-                        }
-                        Text("按哪一天的课表上课：", fontSize = 12.sp, color = colors.textSecondary)
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            for (d in 1..7) {
-                                PureSelectablePill(
-                                    selected = sourceDay == d,
-                                    onClick = { sourceDay = d },
-                                    label = WeekMaskUtils.dayOfWeekShortLabel(d)
-                                )
-                            }
-                        }
-                    }
-                    OutlinedTextField(
-                        label,
-                        { label = it },
-                        label = { Text("说明（如：国庆放假 / 补周四课）") },
-                        singleLine = true,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            },
-            dismissButton = { TextButton(onClick = { showAddSwapDialog = false }) { Text("取消", color = colors.textSecondary) } },
-            confirmButton = {
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(colors.accent)
-                        .clickable {
-                            val trimmed = label.trim()
-                            val swaps = if (mode == DaySwapMode.HOLIDAY) {
-                                val span = dayCount.coerceIn(1, 60)
-                                (0 until span).map { offset ->
-                                    DaySwapEntity(
-                                        dateEpochDay = startDate.plusDays(offset.toLong()).toEpochDay(),
-                                        mode = DaySwapMode.HOLIDAY.name,
-                                        sourceDayOfWeek = null,
-                                        label = trimmed
+                    Text("添加放假 / 调休", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary)
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .background(colors.accent)
+                            .clickable {
+                                val trimmed = label.trim()
+                                val swaps = if (mode == DaySwapMode.HOLIDAY) {
+                                    val span = dayCount.coerceIn(1, 60)
+                                    (0 until span).map { offset ->
+                                        DaySwapEntity(
+                                            dateEpochDay = startDate.plusDays(offset.toLong()).toEpochDay(),
+                                            mode = DaySwapMode.HOLIDAY.name,
+                                            sourceDayOfWeek = null,
+                                            label = trimmed
+                                        )
+                                    }
+                                } else {
+                                    listOf(
+                                        DaySwapEntity(
+                                            dateEpochDay = startDate.toEpochDay(),
+                                            mode = DaySwapMode.USE_WEEKDAY.name,
+                                            sourceDayOfWeek = sourceDay,
+                                            label = trimmed
+                                        )
                                     )
                                 }
-                            } else {
-                                listOf(
-                                    DaySwapEntity(
-                                        dateEpochDay = startDate.toEpochDay(),
-                                        mode = DaySwapMode.USE_WEEKDAY.name,
-                                        sourceDayOfWeek = sourceDay,
-                                        label = trimmed
+                                onSaveDaySwaps(swaps)
+                                showAddSwapDialog = false
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(GlintIcons.Check, contentDescription = "保存", tint = Color.White, modifier = Modifier.size(19.dp))
+                    }
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DaySwapMode.entries.forEach { m ->
+                        GlintPillChip(
+                            text = m.label,
+                            active = mode == m,
+                            onClick = { mode = m; expandedSlot = "start" }
+                        )
+                    }
+                }
+
+                PureCard(cornerRadius = 18.dp) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (mode == DaySwapMode.HOLIDAY) {
+                            GlintInlineDateTimeRow(
+                                label = "开始",
+                                date = startDate,
+                                dateExpanded = expandedSlot == "start",
+                                onToggleDate = { expandedSlot = if (expandedSlot == "start") null else "start" },
+                                onSelectDate = { picked ->
+                                    startDate = picked
+                                    if (endDate.isBefore(picked)) endDate = picked
+                                }
+                            )
+                            HorizontalDivider(thickness = 0.6.dp, color = colors.border.copy(alpha = 0.55f))
+                            GlintInlineDateTimeRow(
+                                label = "结束",
+                                date = endDate,
+                                dateExpanded = expandedSlot == "end",
+                                onToggleDate = { expandedSlot = if (expandedSlot == "end") null else "end" },
+                                onSelectDate = { picked ->
+                                    endDate = if (picked.isBefore(startDate)) startDate else picked
+                                }
+                            )
+                            Text(
+                                text = if (dayCount > 60) "单次最多支持 60 天（当前 $dayCount 天，将截断为前 60 天）" else "将停课共 $dayCount 天",
+                                fontSize = 11.5.sp,
+                                color = colors.accent,
+                                fontWeight = FontWeight.Medium
+                            )
+                        } else {
+                            GlintInlineDateTimeRow(
+                                label = "调休日期",
+                                date = startDate,
+                                dateExpanded = expandedSlot == "start",
+                                onToggleDate = { expandedSlot = if (expandedSlot == "start") null else "start" },
+                                onSelectDate = { startDate = it }
+                            )
+                            HorizontalDivider(thickness = 0.6.dp, color = colors.border.copy(alpha = 0.55f))
+                            Text("按哪一天的课表上课：", fontSize = 12.5.sp, color = colors.textSecondary)
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                for (d in 1..7) {
+                                    PureSelectablePill(
+                                        selected = sourceDay == d,
+                                        onClick = { sourceDay = d },
+                                        label = WeekMaskUtils.dayOfWeekShortLabel(d)
                                     )
-                                )
+                                }
                             }
-                            onSaveDaySwaps(swaps)
-                            showAddSwapDialog = false
                         }
-                        .padding(horizontal = 18.dp, vertical = 9.dp)
-                ) {
-                    Text("保存", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    }
                 }
+
+                OutlinedTextField(
+                    value = label,
+                    onValueChange = { label = it },
+                    placeholder = { Text("说明（如：国庆放假 / 补周四课）") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
-        )
-        if (pickStart) {
-            GlintCalendarDialog(
-                initialDate = startDate,
-                title = if (mode == DaySwapMode.HOLIDAY) "选择放假开始日期" else "选择调休日期",
-                onDismiss = { pickStart = false },
-                onConfirm = { picked ->
-                    startDate = picked
-                    if (endDate.isBefore(picked)) endDate = picked
-                    pickStart = false
-                }
-            )
-        }
-        if (pickEnd) {
-            GlintCalendarDialog(
-                initialDate = if (endDate.isBefore(startDate)) startDate else endDate,
-                title = "选择放假结束日期",
-                subtitle = "包含开始与结束当天（单次最多 60 天）",
-                onDismiss = { pickEnd = false },
-                onConfirm = { picked ->
-                    endDate = if (picked.isBefore(startDate)) startDate else picked
-                    pickEnd = false
-                }
-            )
         }
     }
 
     if (showAddExtraDialog) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         var type by remember { mutableStateOf(CourseExceptionType.EXAM) }
         var title by remember { mutableStateOf("") }
         var location by remember { mutableStateOf("") }
         var pickedDate by remember { mutableStateOf(today) }
-        var showDatePicker by remember { mutableStateOf(false) }
-        var useExactTime by remember { mutableStateOf(true) } // Exams default to exact clock time
+        var useExactTime by remember { mutableStateOf(true) }
         var startMinute by remember { mutableIntStateOf(9 * 60) }
         var endMinute by remember { mutableIntStateOf(11 * 60) }
-        var pickStartTime by remember { mutableStateOf(false) }
-        var pickEndTime by remember { mutableStateOf(false) }
+        var expandedSlot by remember { mutableStateOf<String?>("start_time") }
         var startSec by remember { mutableIntStateOf(1) }
         var endSec by remember { mutableIntStateOf(2) }
+        val canSave = title.isNotBlank()
 
-        AlertDialog(
+        ModalBottomSheet(
             onDismissRequest = { showAddExtraDialog = false },
-            containerColor = colors.card,
-            shape = RoundedCornerShape(24.dp),
-            titleContentColor = colors.textPrimary,
-            textContentColor = colors.textSecondary,
-            title = { Text("添加临时加课 / 考试", fontSize = 17.sp, fontWeight = FontWeight.Bold) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        PureSelectablePill(
-                            selected = type == CourseExceptionType.EXAM,
-                            onClick = { type = CourseExceptionType.EXAM; useExactTime = true },
-                            label = "考试"
-                        )
-                        PureSelectablePill(
-                            selected = type == CourseExceptionType.EXTRA,
-                            onClick = { type = CourseExceptionType.EXTRA; useExactTime = false },
-                            label = "临时加课"
-                        )
-                    }
-                    OutlinedTextField(
-                        title,
-                        { title = it },
-                        label = { Text("名称 *（如：高数期末考试）") },
-                        singleLine = true,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        location,
-                        { location = it },
-                        label = { Text("教室 / 考场与座位号") },
-                        singleLine = true,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedButton(
-                        onClick = { showDatePicker = true },
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(10.dp),
-                        border = BorderStroke(1.dp, colors.border)
+            sheetState = sheetState,
+            containerColor = colors.canvas,
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 18.dp)
+                    .padding(bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .background(colors.card)
+                            .clickable { showAddExtraDialog = false },
+                        contentAlignment = Alignment.Center
                     ) {
-                        Text("日期：$pickedDate（点击修改）", fontSize = 12.5.sp, color = colors.textPrimary)
+                        Icon(GlintIcons.Close, contentDescription = "取消", tint = colors.textPrimary, modifier = Modifier.size(19.dp))
                     }
-                    PureSegmentedControl(
-                        items = listOf("精确时间", "按节次"),
-                        selectedIndex = if (useExactTime) 0 else 1,
-                        onSelect = { useExactTime = it == 0 }
+                    Text(
+                        text = if (type == CourseExceptionType.EXAM) "添加考试" else "添加临时加课",
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = colors.textPrimary
                     )
-                    if (useExactTime) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            OutlinedButton(
-                                onClick = { pickStartTime = true },
-                                modifier = Modifier.weight(1f),
-                                shape = RoundedCornerShape(10.dp),
-                                border = BorderStroke(1.dp, colors.border)
-                            ) {
-                                Text(WeekMaskUtils.formatMinuteOfDay(startMinute), fontWeight = FontWeight.SemiBold, color = colors.accent)
-                            }
-                            Text("—", color = colors.textMuted)
-                            OutlinedButton(
-                                onClick = { pickEndTime = true },
-                                modifier = Modifier.weight(1f),
-                                shape = RoundedCornerShape(10.dp),
-                                border = BorderStroke(1.dp, colors.border)
-                            ) {
-                                Text(WeekMaskUtils.formatMinuteOfDay(endMinute), fontWeight = FontWeight.SemiBold, color = colors.accent)
-                            }
-                        }
-                        Text(
-                            "将在课表对应时段显示，并严格按该精确时间提醒",
-                            fontSize = 11.sp,
-                            color = colors.textMuted
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .background(if (canSave) colors.accent else colors.cardSubtle)
+                            .clickable(enabled = canSave) {
+                                onSaveException(
+                                    CourseExceptionEntity(
+                                        type = type.name,
+                                        targetDateEpochDay = pickedDate.toEpochDay(),
+                                        targetStartSection = if (useExactTime) null else startSec,
+                                        targetEndSection = if (useExactTime) null else maxOf(startSec, endSec),
+                                        targetStartMinuteOfDay = if (useExactTime) startMinute else null,
+                                        targetEndMinuteOfDay = if (useExactTime) maxOf(startMinute + 15, endMinute) else null,
+                                        titleOverride = title.trim(),
+                                        locationOverride = location.trim().takeIf { it.isNotEmpty() }
+                                    )
+                                )
+                                showAddExtraDialog = false
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            GlintIcons.Check,
+                            contentDescription = "保存",
+                            tint = if (canSave) Color.White else colors.textMuted,
+                            modifier = Modifier.size(19.dp)
                         )
-                    } else {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text("第", fontSize = 12.5.sp)
-                            TextButton(onClick = { if (startSec > 1) startSec-- }) { Text("-") }
-                            Text("$startSec", fontWeight = FontWeight.Bold, color = colors.textPrimary)
-                            TextButton(onClick = { if (startSec < 12) { startSec++; if (endSec < startSec) endSec = startSec } }) { Text("+") }
-                            Text("至", fontSize = 12.5.sp)
-                            TextButton(onClick = { if (endSec > startSec) endSec-- }) { Text("-") }
-                            Text("$endSec", fontWeight = FontWeight.Bold, color = colors.textPrimary)
-                            TextButton(onClick = { if (endSec < 12) endSec++ }) { Text("+") }
-                            Text("节", fontSize = 12.5.sp)
+                    }
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    GlintPillChip(
+                        text = "考试",
+                        active = type == CourseExceptionType.EXAM,
+                        onClick = { type = CourseExceptionType.EXAM; useExactTime = true }
+                    )
+                    GlintPillChip(
+                        text = "临时加课",
+                        active = type == CourseExceptionType.EXTRA,
+                        onClick = { type = CourseExceptionType.EXTRA; useExactTime = false }
+                    )
+                }
+
+                OutlinedTextField(
+                    value = title,
+                    onValueChange = { title = it },
+                    placeholder = { Text("名称 *（如：高数期末考试）") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                PureCard(cornerRadius = 18.dp) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        PureSegmentedControl(
+                            items = listOf("精确时间", "按节次"),
+                            selectedIndex = if (useExactTime) 0 else 1,
+                            onSelect = {
+                                useExactTime = it == 0
+                                expandedSlot = if (useExactTime) "start_time" else "date"
+                            }
+                        )
+                        HorizontalDivider(thickness = 0.6.dp, color = colors.border.copy(alpha = 0.55f))
+                        if (useExactTime) {
+                            GlintInlineDateTimeRow(
+                                label = "开始",
+                                date = pickedDate,
+                                dateExpanded = expandedSlot == "date",
+                                onToggleDate = { expandedSlot = if (expandedSlot == "date") null else "date" },
+                                onSelectDate = { pickedDate = it },
+                                showTime = true,
+                                hour = startMinute / 60,
+                                minute = startMinute % 60,
+                                timeExpanded = expandedSlot == "start_time",
+                                onToggleTime = { expandedSlot = if (expandedSlot == "start_time") null else "start_time" },
+                                onTimeChange = { h, m ->
+                                    val picked = h * 60 + m
+                                    val prevDur = (endMinute - startMinute).coerceAtLeast(30)
+                                    startMinute = picked
+                                    if (endMinute <= picked + 10) {
+                                        endMinute = (picked + prevDur).coerceAtMost(23 * 60 + 59)
+                                    }
+                                }
+                            )
+                            HorizontalDivider(thickness = 0.6.dp, color = colors.border.copy(alpha = 0.55f))
+                            GlintInlineDateTimeRow(
+                                label = "结束",
+                                date = pickedDate,
+                                dateExpanded = false,
+                                onToggleDate = { expandedSlot = if (expandedSlot == "date") null else "date" },
+                                onSelectDate = { pickedDate = it },
+                                showTime = true,
+                                hour = endMinute / 60,
+                                minute = endMinute % 60,
+                                timeExpanded = expandedSlot == "end_time",
+                                onToggleTime = { expandedSlot = if (expandedSlot == "end_time") null else "end_time" },
+                                onTimeChange = { h, m ->
+                                    endMinute = (h * 60 + m).coerceAtLeast(startMinute + 15)
+                                }
+                            )
+                            Text(
+                                "点击日期或时间胶囊原地展开调整 · 严格按精确时间提醒",
+                                fontSize = 11.sp,
+                                color = colors.textMuted
+                            )
+                        } else {
+                            GlintInlineDateTimeRow(
+                                label = "日期",
+                                date = pickedDate,
+                                dateExpanded = expandedSlot == "date",
+                                onToggleDate = { expandedSlot = if (expandedSlot == "date") null else "date" },
+                                onSelectDate = { pickedDate = it }
+                            )
+                            HorizontalDivider(thickness = 0.6.dp, color = colors.border.copy(alpha = 0.55f))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center
+                            ) {
+                                Text("第", fontSize = 13.sp, color = colors.textSecondary)
+                                TextButton(onClick = { if (startSec > 1) startSec-- }) { Text("-") }
+                                Text("$startSec", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = colors.accent)
+                                TextButton(onClick = { if (startSec < 12) { startSec++; if (endSec < startSec) endSec = startSec } }) { Text("+") }
+                                Text("至", fontSize = 13.sp, color = colors.textSecondary)
+                                TextButton(onClick = { if (endSec > startSec) endSec-- }) { Text("-") }
+                                Text("$endSec", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = colors.accent)
+                                TextButton(onClick = { if (endSec < 12) endSec++ }) { Text("+") }
+                                Text("节", fontSize = 13.sp, color = colors.textSecondary)
+                            }
                         }
                     }
                 }
-            },
-            dismissButton = { TextButton(onClick = { showAddExtraDialog = false }) { Text("取消", color = colors.textSecondary) } },
-            confirmButton = {
-                TextButton(enabled = title.isNotBlank(), onClick = {
-                    onSaveException(
-                        CourseExceptionEntity(
-                            type = type.name,
-                            targetDateEpochDay = pickedDate.toEpochDay(),
-                            targetStartSection = if (useExactTime) null else startSec,
-                            targetEndSection = if (useExactTime) null else maxOf(startSec, endSec),
-                            targetStartMinuteOfDay = if (useExactTime) startMinute else null,
-                            targetEndMinuteOfDay = if (useExactTime) maxOf(startMinute + 15, endMinute) else null,
-                            titleOverride = title.trim(),
-                            locationOverride = location.trim().takeIf { it.isNotEmpty() }
-                        )
-                    )
-                    showAddExtraDialog = false
-                }) { Text("保存", fontWeight = FontWeight.SemiBold) }
+
+                OutlinedTextField(
+                    value = location,
+                    onValueChange = { location = it },
+                    placeholder = { Text("教室 / 考场与座位号") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
-        )
-        if (showDatePicker) {
-            GlintCalendarDialog(
-                initialDate = pickedDate,
-                title = "选择${if (type == CourseExceptionType.EXAM) "考试" else "加课"}日期",
-                onDismiss = { showDatePicker = false },
-                onConfirm = {
-                    pickedDate = it
-                    showDatePicker = false
-                }
-            )
-        }
-        if (pickStartTime) {
-            GlintTimePickerDialog(
-                initialHour = startMinute / 60,
-                initialMinute = startMinute % 60,
-                title = "选择开始时间",
-                onDismiss = { pickStartTime = false },
-                onConfirm = { h, m ->
-                    val picked = h * 60 + m
-                    val prevDur = (endMinute - startMinute).coerceAtLeast(30)
-                    startMinute = picked
-                    if (endMinute <= picked + 10) {
-                        endMinute = (picked + prevDur).coerceAtMost(23 * 60 + 59)
-                    }
-                    pickStartTime = false
-                }
-            )
-        }
-        if (pickEndTime) {
-            GlintTimePickerDialog(
-                initialHour = endMinute / 60,
-                initialMinute = endMinute % 60,
-                title = "选择结束时间",
-                subtitle = "不能早于开始时间 15 分钟",
-                onDismiss = { pickEndTime = false },
-                onConfirm = { h, m ->
-                    endMinute = (h * 60 + m).coerceAtLeast(startMinute + 15)
-                    pickEndTime = false
-                }
-            )
         }
     }
 }

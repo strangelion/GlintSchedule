@@ -36,14 +36,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.glintschedule.app.engine.AppFreezerBridge
 import com.glintschedule.app.model.AppLaunchMode
 import com.glintschedule.app.model.AudioAction
+import com.glintschedule.app.model.FreezerBackend
 import com.glintschedule.app.model.HailPostAction
 import com.glintschedule.app.model.HailPreAction
 import com.glintschedule.app.model.NetworkAction
 import com.glintschedule.app.model.PostClassActionConfig
 import com.glintschedule.app.model.PreClassActionConfig
 import com.glintschedule.app.model.TriggerTiming
+import androidx.compose.ui.platform.LocalContext
 import com.glintschedule.app.ui.theme.GlintIcons
 import com.glintschedule.app.ui.theme.LocalPureColors
 import com.glintschedule.app.ui.theme.PureCard
@@ -236,10 +239,12 @@ fun PreClassRuleEditor(
         }
 
         CollapsibleRuleGroup(
-            title = "应用联动 · 雹解冻 · 广播",
+            title = "应用联动 · 冻结工具 · 广播",
             summary = linkSummary,
             initiallyExpanded = false
         ) {
+            val ctx = LocalContext.current
+            val installedFreezers = remember { AppFreezerBridge.detectInstalledFreezers(ctx) }
             Column {
                 Text("课前关联应用（如学习通、雨课堂）", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
                 Spacer(Modifier.height(4.dp))
@@ -259,7 +264,7 @@ fun PreClassRuleEditor(
                     }
                 }
             }
-            Text("雹（Hail）冻结联动 · 课前解冻", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+            Text("冻结工具联动 · 课前解冻", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 HailPreAction.entries.forEach { act ->
                     PureSelectablePill(
@@ -269,10 +274,28 @@ fun PreClassRuleEditor(
                     )
                 }
             }
+            if (config.hailAction != HailPreAction.NONE) {
+                Text(
+                    text = if (installedFreezers.isEmpty()) "选择冻结引擎（暂未检测到常见冻结软件，也可选 Root）"
+                    else "已检测到：${installedFreezers.joinToString(" / ") { it.label }}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FreezerBackend.entries.forEach { backend ->
+                        val label = if (backend in installedFreezers) "${backend.label} ✓" else backend.label
+                        PureSelectablePill(
+                            selected = config.freezerBackend == backend,
+                            onClick = { onConfigChange(config.copy(freezerBackend = backend)) },
+                            label = label
+                        )
+                    }
+                }
+            }
             if (config.hailAction == HailPreAction.UNFREEZE_PACKAGE || config.hailAction == HailPreAction.LAUNCH_PACKAGE) {
                 OutlinedButton(onClick = { showHailAppPicker = true }, modifier = Modifier.fillMaxWidth()) {
                     Text(
-                        (config.hailTargetLabel ?: config.targetAppLabel)?.let { "雹目标：$it（点击更改）" }
+                        (config.hailTargetLabel ?: config.targetAppLabel)?.let { "解冻目标：$it（点击更改）" }
                             ?: "选择要解冻的应用（如学习通/雨课堂）"
                     )
                 }
@@ -418,10 +441,12 @@ fun PostClassRuleEditor(
         }
 
         CollapsibleRuleGroup(
-            title = "应用联动 · 雹冻结 · 广播",
+            title = "应用联动 · 冻结工具 · 广播",
             summary = linkSummary,
             initiallyExpanded = false
         ) {
+            val ctx = LocalContext.current
+            val installedFreezers = remember { AppFreezerBridge.detectInstalledFreezers(ctx) }
             Column {
                 Text("课后关联应用（如笔记软件）", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
                 Spacer(Modifier.height(4.dp))
@@ -429,7 +454,7 @@ fun PostClassRuleEditor(
                     Text(config.targetAppLabel?.let { "已绑定：$it（点击更改）" } ?: "选择课后快捷打开的应用")
                 }
             }
-            Text("雹（Hail）冻结联动 · 课后冻结", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+            Text("冻结工具联动 · 课后冻结", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 HailPostAction.entries.forEach { act ->
                     PureSelectablePill(
@@ -439,10 +464,28 @@ fun PostClassRuleEditor(
                     )
                 }
             }
+            if (config.hailAction != HailPostAction.NONE) {
+                Text(
+                    text = if (installedFreezers.isEmpty()) "选择冻结引擎（暂未检测到常见冻结软件，也可选 Root）"
+                    else "已检测到：${installedFreezers.joinToString(" / ") { it.label }}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FreezerBackend.entries.forEach { backend ->
+                        val label = if (backend in installedFreezers) "${backend.label} ✓" else backend.label
+                        PureSelectablePill(
+                            selected = config.freezerBackend == backend,
+                            onClick = { onConfigChange(config.copy(freezerBackend = backend)) },
+                            label = label
+                        )
+                    }
+                }
+            }
             if (config.hailAction == HailPostAction.FREEZE_PACKAGE) {
                 OutlinedButton(onClick = { showHailAppPicker = true }, modifier = Modifier.fillMaxWidth()) {
                     Text(
-                        (config.hailTargetLabel ?: config.targetAppLabel)?.let { "雹冻结目标：$it（点击更改）" }
+                        (config.hailTargetLabel ?: config.targetAppLabel)?.let { "冻结目标：$it（点击更改）" }
                             ?: "选择课后自动冻结的应用"
                     )
                 }

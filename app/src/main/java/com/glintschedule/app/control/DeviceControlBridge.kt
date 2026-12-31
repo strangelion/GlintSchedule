@@ -6,6 +6,7 @@ import android.provider.AlarmClock
 import android.provider.Settings
 import com.glintschedule.app.engine.AutomationExecutor
 import com.glintschedule.app.model.CampusAppPresets
+import com.glintschedule.app.model.FreezerBackend
 
 /**
  * Official-API system-level device control bridge for the in-app AI assistant.
@@ -30,15 +31,23 @@ class DeviceControlBridge(
         }
         val ok = automationExecutor.launchOrUnfreezeApp(resolvedPkg)
         return if (ok) Result.success("已打开 $query（$resolvedPkg）")
-        else Result.failure(IllegalStateException("打开失败：$query（若已被冻结请确认已安装雹）"))
+        else Result.failure(IllegalStateException("打开失败：$query（若已被冻结请确认已安装雹/小黑屋/冰箱等冻结工具）"))
     }
 
-    fun hailAction(action: String, packageOrName: String?, tagName: String?): Result<String> {
+    fun hailAction(
+        action: String,
+        packageOrName: String?,
+        tagName: String?,
+        backendName: String? = null
+    ): Result<String> {
         val pkg = packageOrName?.takeIf { it.isNotBlank() }?.let { resolvePackageName(it) ?: it }
         if (pkg != null && SensitiveAppGuard.isSensitivePackage(pkg)) {
             return Result.failure(SecurityException(SensitiveAppGuard.explainBlock(pkg)))
         }
-        return automationExecutor.dispatchHailDirect(action, pkg, tagName)
+        val backend = backendName?.let { name ->
+            FreezerBackend.entries.firstOrNull { it.name.equals(name, true) }
+        } ?: FreezerBackend.AUTO
+        return automationExecutor.dispatchHailDirect(action, pkg, tagName, backend)
     }
 
     fun setSystemAlarm(hour: Int, minute: Int, message: String): Result<String> {

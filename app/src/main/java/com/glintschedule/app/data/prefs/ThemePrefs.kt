@@ -109,6 +109,20 @@ object ThemePrefs {
     private const val KEY_SHOW_TEACHER = "show_teacher_on_card"
     private const val KEY_SHOW_LOCATION = "show_location_on_card"
     private const val KEY_PALETTE_HEXES = "custom_palette_hexes"
+    private const val KEY_SHOW_SATURDAY = "show_saturday"
+    private const val KEY_SHOW_SUNDAY = "show_sunday"
+    private const val KEY_AUTO_HIDE_EMPTY_WEEKEND = "auto_hide_empty_weekend"
+    private const val KEY_SHOW_SECTION_TIME = "show_section_time"
+    private const val KEY_HEADER_FONT_SIZE = "header_font_size_sp"
+    private const val KEY_NON_CURRENT_WEEK_OPACITY = "non_current_week_opacity"
+    private const val KEY_CARD_TEXT_CENTER_H = "card_text_center_h"
+    private const val KEY_CARD_TEXT_CENTER_V = "card_text_center_v"
+    private const val KEY_SHOW_TIME_ON_CARD = "show_time_on_card"
+    private const val KEY_SHOW_LOCATION_AT_PREFIX = "show_location_at_prefix"
+    private const val KEY_SHOW_NOTE_ON_CARD = "show_note_on_card"
+    private const val KEY_DASHED_CARD_BORDER = "dashed_card_border"
+    private const val KEY_CARD_BORDER_USE_COURSE_COLOR = "card_border_use_course_color"
+    private const val KEY_HAS_SEEN_HOME_GUIDE = "has_seen_home_guide"
 
     private const val WALLPAPER_IMAGE_FILE = "schedule_wallpaper.jpg"
     private const val WALLPAPER_VIDEO_FILE = "schedule_wallpaper.mp4"
@@ -207,6 +221,48 @@ object ThemePrefs {
     private val _customPaletteHexes = MutableStateFlow(ThemeCssCodec.DEFAULT_PALETTE)
     val customPaletteHexes: StateFlow<List<String>> = _customPaletteHexes.asStateFlow()
 
+    private val _showSaturday = MutableStateFlow(true)
+    val showSaturday: StateFlow<Boolean> = _showSaturday.asStateFlow()
+
+    private val _showSunday = MutableStateFlow(true)
+    val showSunday: StateFlow<Boolean> = _showSunday.asStateFlow()
+
+    private val _autoHideEmptyWeekend = MutableStateFlow(false)
+    val autoHideEmptyWeekend: StateFlow<Boolean> = _autoHideEmptyWeekend.asStateFlow()
+
+    private val _showSectionTime = MutableStateFlow(true)
+    val showSectionTime: StateFlow<Boolean> = _showSectionTime.asStateFlow()
+
+    private val _headerFontSizeSp = MutableStateFlow(11)
+    val headerFontSizeSp: StateFlow<Int> = _headerFontSizeSp.asStateFlow()
+
+    private val _nonCurrentWeekOpacity = MutableStateFlow(0.48f)
+    val nonCurrentWeekOpacity: StateFlow<Float> = _nonCurrentWeekOpacity.asStateFlow()
+
+    private val _cardTextCenterH = MutableStateFlow(false)
+    val cardTextCenterH: StateFlow<Boolean> = _cardTextCenterH.asStateFlow()
+
+    private val _cardTextCenterV = MutableStateFlow(false)
+    val cardTextCenterV: StateFlow<Boolean> = _cardTextCenterV.asStateFlow()
+
+    private val _showTimeOnCard = MutableStateFlow(false)
+    val showTimeOnCard: StateFlow<Boolean> = _showTimeOnCard.asStateFlow()
+
+    private val _showLocationAtPrefix = MutableStateFlow(false)
+    val showLocationAtPrefix: StateFlow<Boolean> = _showLocationAtPrefix.asStateFlow()
+
+    private val _showNoteOnCard = MutableStateFlow(false)
+    val showNoteOnCard: StateFlow<Boolean> = _showNoteOnCard.asStateFlow()
+
+    private val _dashedCardBorder = MutableStateFlow(false)
+    val dashedCardBorder: StateFlow<Boolean> = _dashedCardBorder.asStateFlow()
+
+    private val _cardBorderUseCourseColor = MutableStateFlow(true)
+    val cardBorderUseCourseColor: StateFlow<Boolean> = _cardBorderUseCourseColor.asStateFlow()
+
+    private val _hasSeenHomeGuide = MutableStateFlow(false)
+    val hasSeenHomeGuide: StateFlow<Boolean> = _hasSeenHomeGuide.asStateFlow()
+
     fun init(context: Context) {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val rawMode = prefs.getString(KEY_MODE, AppThemeMode.SYSTEM.name)
@@ -270,6 +326,20 @@ object ThemePrefs {
         val rawPalette = prefs.getString(KEY_PALETTE_HEXES, null)
         val parsedPalette = rawPalette?.split(',')?.mapNotNull { ThemeCssCodec.normalizeHex(it) }.orEmpty()
         _customPaletteHexes.value = parsedPalette.ifEmpty { ThemeCssCodec.DEFAULT_PALETTE }
+        _showSaturday.value = prefs.getBoolean(KEY_SHOW_SATURDAY, true)
+        _showSunday.value = prefs.getBoolean(KEY_SHOW_SUNDAY, true)
+        _autoHideEmptyWeekend.value = prefs.getBoolean(KEY_AUTO_HIDE_EMPTY_WEEKEND, false)
+        _showSectionTime.value = prefs.getBoolean(KEY_SHOW_SECTION_TIME, true)
+        _headerFontSizeSp.value = prefs.getInt(KEY_HEADER_FONT_SIZE, 11).coerceIn(9, 15)
+        _nonCurrentWeekOpacity.value = prefs.getFloat(KEY_NON_CURRENT_WEEK_OPACITY, 0.48f).coerceIn(0.15f, 0.85f)
+        _cardTextCenterH.value = prefs.getBoolean(KEY_CARD_TEXT_CENTER_H, false)
+        _cardTextCenterV.value = prefs.getBoolean(KEY_CARD_TEXT_CENTER_V, false)
+        _showTimeOnCard.value = prefs.getBoolean(KEY_SHOW_TIME_ON_CARD, false)
+        _showLocationAtPrefix.value = prefs.getBoolean(KEY_SHOW_LOCATION_AT_PREFIX, false)
+        _showNoteOnCard.value = prefs.getBoolean(KEY_SHOW_NOTE_ON_CARD, false)
+        _dashedCardBorder.value = prefs.getBoolean(KEY_DASHED_CARD_BORDER, false)
+        _cardBorderUseCourseColor.value = prefs.getBoolean(KEY_CARD_BORDER_USE_COURSE_COLOR, true)
+        _hasSeenHomeGuide.value = prefs.getBoolean(KEY_HAS_SEEN_HOME_GUIDE, false)
     }
 
     fun setMode(context: Context, mode: AppThemeMode) {
@@ -425,6 +495,78 @@ object ThemePrefs {
         prefs(context).edit().putString(KEY_PALETTE_HEXES, cleaned.joinToString(",")).apply()
     }
 
+    fun setShowSaturday(context: Context, show: Boolean) {
+        _showSaturday.value = show
+        prefs(context).edit().putBoolean(KEY_SHOW_SATURDAY, show).apply()
+    }
+
+    fun setShowSunday(context: Context, show: Boolean) {
+        _showSunday.value = show
+        prefs(context).edit().putBoolean(KEY_SHOW_SUNDAY, show).apply()
+    }
+
+    fun setAutoHideEmptyWeekend(context: Context, enabled: Boolean) {
+        _autoHideEmptyWeekend.value = enabled
+        prefs(context).edit().putBoolean(KEY_AUTO_HIDE_EMPTY_WEEKEND, enabled).apply()
+    }
+
+    fun setShowSectionTime(context: Context, show: Boolean) {
+        _showSectionTime.value = show
+        prefs(context).edit().putBoolean(KEY_SHOW_SECTION_TIME, show).apply()
+    }
+
+    fun setHeaderFontSizeSp(context: Context, sp: Int) {
+        val clamped = sp.coerceIn(9, 15)
+        _headerFontSizeSp.value = clamped
+        prefs(context).edit().putInt(KEY_HEADER_FONT_SIZE, clamped).apply()
+    }
+
+    fun setNonCurrentWeekOpacity(context: Context, opacity: Float) {
+        val clamped = opacity.coerceIn(0.15f, 0.85f)
+        _nonCurrentWeekOpacity.value = clamped
+        prefs(context).edit().putFloat(KEY_NON_CURRENT_WEEK_OPACITY, clamped).apply()
+    }
+
+    fun setCardTextCenterH(context: Context, centered: Boolean) {
+        _cardTextCenterH.value = centered
+        prefs(context).edit().putBoolean(KEY_CARD_TEXT_CENTER_H, centered).apply()
+    }
+
+    fun setCardTextCenterV(context: Context, centered: Boolean) {
+        _cardTextCenterV.value = centered
+        prefs(context).edit().putBoolean(KEY_CARD_TEXT_CENTER_V, centered).apply()
+    }
+
+    fun setShowTimeOnCard(context: Context, show: Boolean) {
+        _showTimeOnCard.value = show
+        prefs(context).edit().putBoolean(KEY_SHOW_TIME_ON_CARD, show).apply()
+    }
+
+    fun setShowLocationAtPrefix(context: Context, show: Boolean) {
+        _showLocationAtPrefix.value = show
+        prefs(context).edit().putBoolean(KEY_SHOW_LOCATION_AT_PREFIX, show).apply()
+    }
+
+    fun setShowNoteOnCard(context: Context, show: Boolean) {
+        _showNoteOnCard.value = show
+        prefs(context).edit().putBoolean(KEY_SHOW_NOTE_ON_CARD, show).apply()
+    }
+
+    fun setDashedCardBorder(context: Context, dashed: Boolean) {
+        _dashedCardBorder.value = dashed
+        prefs(context).edit().putBoolean(KEY_DASHED_CARD_BORDER, dashed).apply()
+    }
+
+    fun setCardBorderUseCourseColor(context: Context, useColor: Boolean) {
+        _cardBorderUseCourseColor.value = useColor
+        prefs(context).edit().putBoolean(KEY_CARD_BORDER_USE_COURSE_COLOR, useColor).apply()
+    }
+
+    fun setHasSeenHomeGuide(context: Context, seen: Boolean) {
+        _hasSeenHomeGuide.value = seen
+        prefs(context).edit().putBoolean(KEY_HAS_SEEN_HOME_GUIDE, seen).apply()
+    }
+
     fun currentStyleSheet(): ThemeStyleSheet = ThemeStyleSheet(
         accentHex = _accentColorHex.value,
         canvasHex = _customCanvasHex.value,
@@ -440,7 +582,20 @@ object ThemePrefs {
         showTeacher = _showTeacherOnCard.value,
         showLocation = _showLocationOnCard.value,
         wallpaperDimAlpha = _wallpaperDimAlpha.value,
-        paletteHexes = _customPaletteHexes.value
+        paletteHexes = _customPaletteHexes.value,
+        showSaturday = _showSaturday.value,
+        showSunday = _showSunday.value,
+        autoHideEmptyWeekend = _autoHideEmptyWeekend.value,
+        showSectionTime = _showSectionTime.value,
+        headerFontSizeSp = _headerFontSizeSp.value,
+        nonCurrentWeekOpacity = _nonCurrentWeekOpacity.value,
+        cardTextCenterH = _cardTextCenterH.value,
+        cardTextCenterV = _cardTextCenterV.value,
+        showTimeOnCard = _showTimeOnCard.value,
+        showLocationAtPrefix = _showLocationAtPrefix.value,
+        showNoteOnCard = _showNoteOnCard.value,
+        dashedCardBorder = _dashedCardBorder.value,
+        cardBorderUseCourseColor = _cardBorderUseCourseColor.value
     )
 
     fun applyStyleSheet(context: Context, sheet: ThemeStyleSheet) {
@@ -459,6 +614,19 @@ object ThemePrefs {
         setShowLocationOnCard(context, sheet.showLocation)
         setWallpaperDimAlpha(context, sheet.wallpaperDimAlpha)
         setCustomPaletteHexes(context, sheet.paletteHexes)
+        setShowSaturday(context, sheet.showSaturday)
+        setShowSunday(context, sheet.showSunday)
+        setAutoHideEmptyWeekend(context, sheet.autoHideEmptyWeekend)
+        setShowSectionTime(context, sheet.showSectionTime)
+        setHeaderFontSizeSp(context, sheet.headerFontSizeSp)
+        setNonCurrentWeekOpacity(context, sheet.nonCurrentWeekOpacity)
+        setCardTextCenterH(context, sheet.cardTextCenterH)
+        setCardTextCenterV(context, sheet.cardTextCenterV)
+        setShowTimeOnCard(context, sheet.showTimeOnCard)
+        setShowLocationAtPrefix(context, sheet.showLocationAtPrefix)
+        setShowNoteOnCard(context, sheet.showNoteOnCard)
+        setDashedCardBorder(context, sheet.dashedCardBorder)
+        setCardBorderUseCourseColor(context, sheet.cardBorderUseCourseColor)
     }
 
     fun resetStyleDefaults(context: Context) {

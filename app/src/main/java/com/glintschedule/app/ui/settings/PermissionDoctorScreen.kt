@@ -177,27 +177,43 @@ fun PermissionDoctorScreen(onBack: () -> Unit) {
             PureCard {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     val pm = context.packageManager
-                    val hailInstalled = remember(refreshTick) { runCatching { pm.getPackageInfo(CampusAppPresets.PKG_HAIL, 0); true }.getOrDefault(false) }
-                    val breventInstalled = remember(refreshTick) { runCatching { pm.getPackageInfo(CampusAppPresets.PKG_BREVENT, 0); true }.getOrDefault(false) }
-                    val shizukuInstalled = remember(refreshTick) { runCatching { pm.getPackageInfo(CampusAppPresets.PKG_SHIZUKU, 0); true }.getOrDefault(false) }
+                    fun isPkg(pkg: String) = runCatching { pm.getPackageInfo(pkg, 0); true }.getOrDefault(false)
+                    val tools = remember(refreshTick) {
+                        listOf(
+                            Triple("雹（Hail）", isPkg(CampusAppPresets.PKG_HAIL), "解冻/启动/冻结/标签"),
+                            Triple("小黑屋（BlackRoom）", isPkg(CampusAppPresets.PKG_BLACKROOM), "解冻启动/冻结/全部冻结"),
+                            Triple("冰箱（Ice Box）", isPkg(CampusAppPresets.PKG_ICEBOX), "解冻启动/冻结/全部冻结"),
+                            Triple("空调狗（AirFrozen）", isPkg(CampusAppPresets.PKG_AIRFROZEN), "解冻启动/冻结/全部冻结"),
+                            Triple("炼妖壶（Island）", isPkg(CampusAppPresets.PKG_ISLAND), "冻结/解冻应用"),
+                            Triple("灭霸（Thanox/Pro）", isPkg(CampusAppPresets.PKG_THANOX) || isPkg(CampusAppPresets.PKG_THANOX_PRO), "应用启停联动"),
+                            Triple("黑阈（Brevent）", isPkg(CampusAppPresets.PKG_BREVENT), "停用待机（建议加白名单）"),
+                            Triple("Shizuku", isPkg(CampusAppPresets.PKG_SHIZUKU), "免 Root 冻结授权"),
+                            Triple("Dhizuku", isPkg(CampusAppPresets.PKG_DHIZUKU), "免 Root 设备所有者授权")
+                        )
+                    }
+                    val installed = tools.filter { it.second }
+                    val missing = tools.filter { !it.second }
                     Text("冻结与高级联动工具检测", fontWeight = FontWeight.Bold, color = colors.textPrimary)
-                    ToolStatusRow(
-                        name = "雹（Hail）",
-                        installed = hailInstalled,
-                        hint = if (hailInstalled) "可配置课前解冻 / 课后冻结" else "未检测到"
-                    )
-                    HorizontalDivider(thickness = 0.6.dp, color = colors.border)
-                    ToolStatusRow(
-                        name = "黑阈（Brevent）",
-                        installed = breventInstalled,
-                        hint = if (breventInstalled) "请将「琉课」加入黑阈白名单避免被强停" else "未检测到"
-                    )
-                    HorizontalDivider(thickness = 0.6.dp, color = colors.border)
-                    ToolStatusRow(
-                        name = "Shizuku",
-                        installed = shizukuInstalled,
-                        hint = if (shizukuInstalled) "可为雹提供免 Root 冻结授权" else "未检测到"
-                    )
+                    if (installed.isEmpty()) {
+                        Text(
+                            "暂未检测到常见冻结工具；已支持 雹 / 小黑屋 / 冰箱 / 空调狗 / 炼妖壶 / 灭霸 / 黑阈 / Root (pm)。",
+                            fontSize = 12.sp,
+                            color = colors.textMuted
+                        )
+                    } else {
+                        installed.forEachIndexed { idx, (name, _, hint) ->
+                            if (idx > 0) HorizontalDivider(thickness = 0.6.dp, color = colors.border)
+                            ToolStatusRow(name = name, installed = true, hint = "已安装 · $hint")
+                        }
+                        if (missing.isNotEmpty()) {
+                            HorizontalDivider(thickness = 0.6.dp, color = colors.border)
+                            Text(
+                                "其他支持但未检测到：${missing.joinToString("、") { it.first.substringBefore("（") }}",
+                                fontSize = 11.5.sp,
+                                color = colors.textMuted
+                            )
+                        }
+                    }
                 }
             }
 

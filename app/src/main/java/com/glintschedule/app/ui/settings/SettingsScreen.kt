@@ -47,6 +47,7 @@ import com.glintschedule.app.data.prefs.WindowEffectMode
 import com.glintschedule.app.engine.DynamicIslandAdapter
 import com.glintschedule.app.mcp.McpServerRuntime
 import com.glintschedule.app.ui.schedule.AppUiState
+import com.glintschedule.app.ui.theme.AdaptiveCenteredColumn
 import com.glintschedule.app.ui.theme.GlintIcons
 import com.glintschedule.app.ui.theme.LocalPureColors
 import com.glintschedule.app.ui.theme.PureCard
@@ -66,7 +67,8 @@ fun SettingsScreen(
     onOpenSemesterManage: () -> Unit,
     onOpenAiAssistant: () -> Unit,
     onOpenMcpServer: () -> Unit,
-    onOpenPermissionDoctor: () -> Unit
+    onOpenPermissionDoctor: () -> Unit,
+    onOpenGuide: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val colors = LocalPureColors.current
@@ -122,6 +124,7 @@ fun SettingsScreen(
             subtitle = "${WeekMaskUtils.formatSemesterStatus(state.semesterConfig.startDateEpochDay, state.semesterConfig.totalWeeks)} · 共 ${state.courses.size} 门课"
         )
 
+        AdaptiveCenteredColumn(maxWidth = 720.dp, modifier = Modifier.weight(1f)) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -186,8 +189,18 @@ fun SettingsScreen(
                 SettingsRow(
                     icon = GlintIcons.Shield,
                     title = "权限与防杀后台体检",
-                    subtitle = "通知 · 精准闹钟 · 勿扰 · 雹/黑阈 · 自启动",
+                    subtitle = "通知 · 精准闹钟 · 勿扰 · 多冻结工具 · 自启动",
                     onClick = onOpenPermissionDoctor
+                )
+                SettingsDivider()
+                SettingsRow(
+                    icon = GlintIcons.Sparkles,
+                    title = "主页操作指引",
+                    subtitle = "重新查看周次切换、导入调休与格子操作说明",
+                    onClick = {
+                        ThemePrefs.setHasSeenHomeGuide(context, false)
+                        onOpenGuide()
+                    }
                 )
                 SettingsDivider()
                 SettingsRow(
@@ -214,6 +227,7 @@ fun SettingsScreen(
                 modifier = Modifier.align(Alignment.CenterHorizontally).padding(vertical = 10.dp)
             )
             Spacer(Modifier.height(12.dp))
+        }
         }
     }
 

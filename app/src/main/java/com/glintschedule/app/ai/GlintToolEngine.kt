@@ -25,6 +25,7 @@ import com.glintschedule.app.engine.AutomationExecutor
 import com.glintschedule.app.engine.ScheduleCalculator
 import com.glintschedule.app.model.AppLaunchMode
 import com.glintschedule.app.model.AudioAction
+import com.glintschedule.app.model.FreezerBackend
 import com.glintschedule.app.model.HailPostAction
 import com.glintschedule.app.model.HailPreAction
 import com.glintschedule.app.model.NetworkAction
@@ -448,7 +449,8 @@ object GlintToolSchemas {
                             "targetAppPackage" to strProp("课前目标应用包名（传空字符串清空）"),
                             "targetAppLabel" to strProp("课前目标应用名"),
                             "appLaunchMode" to enumStrProp(AppLaunchMode.entries.map { it.name }, "启动方式"),
-                            "hailAction" to enumStrProp(HailPreAction.entries.map { it.name }, "雹课前动作"),
+                            "freezerBackend" to enumStrProp(FreezerBackend.entries.map { it.name }, "冻结工具引擎（默认 AUTO 自动匹配雹/小黑屋/冰箱/空调狗/炼妖壶/灭霸/黑阈）"),
+                            "hailAction" to enumStrProp(HailPreAction.entries.map { it.name }, "冻结工具课前动作"),
                             "hailTargetPackage" to strProp("雹目标应用包名"),
                             "hailTargetLabel" to strProp("雹目标应用名"),
                             "hailTagName" to strProp("雹标签名"),
@@ -466,7 +468,8 @@ object GlintToolSchemas {
                             "keepStateDuringBackToBack" to boolProp("连堂课时保持静音/亮度"),
                             "targetAppPackage" to strProp("课后目标应用包名（传空字符串清空）"),
                             "targetAppLabel" to strProp("课后目标应用名"),
-                            "hailAction" to enumStrProp(HailPostAction.entries.map { it.name }, "雹课后动作"),
+                            "freezerBackend" to enumStrProp(FreezerBackend.entries.map { it.name }, "冻结工具引擎（默认 AUTO 自动匹配）"),
+                            "hailAction" to enumStrProp(HailPostAction.entries.map { it.name }, "冻结工具课后动作"),
                             "hailTargetPackage" to strProp("雹目标应用包名"),
                             "hailTargetLabel" to strProp("雹目标应用名"),
                             "hailTagName" to strProp("雹标签名"),
@@ -506,6 +509,9 @@ object GlintToolSchemas {
                     "showTeacher" to boolProp("卡片显示教师"),
                     "showLocation" to boolProp("卡片显示地点"),
                     "showNonCurrentWeek" to boolProp("显示非本周课程"),
+                    "showSaturday" to boolProp("显示周六"),
+                    "showSunday" to boolProp("显示周日"),
+                    "autoHideEmptyWeekend" to boolProp("周末无课时自动隐藏"),
                     "wallpaperDimAlpha" to numProp("壁纸压暗透明度 0.05..0.75"),
                     "widgetHideFinished" to boolProp("小组件隐藏已结束课程"),
                     "widgetAutoTomorrow" to boolProp("小组件今日结束自动显示明日课程"),
@@ -625,9 +631,10 @@ object GlintToolSchemas {
                     "brightnessPercent" to intProp("set_brightness 必填 5..100", 5, 100),
                     "app" to strProp("open_app/hail 使用的应用名称或包名"),
                     "hailAction" to enumStrProp(
-                        listOf("FREEZE", "UNFREEZE", "LAUNCH", "FREEZE_TAG", "UNFREEZE_TAG", "FREEZE_AUTO"),
-                        "hail 子动作"
+                        listOf("FREEZE", "UNFREEZE", "LAUNCH", "FREEZE_TAG", "UNFREEZE_TAG", "FREEZE_AUTO", "FREEZE_NON_WHITELISTED"),
+                        "冻结/解冻子动作"
                     ),
+                    "freezerBackend" to enumStrProp(FreezerBackend.entries.map { it.name }, "冻结工具引擎，默认 AUTO"),
                     "hailTag" to strProp("hail 标签名"),
                     "hour" to intProp("set_alarm 小时 0..23", 0, 23),
                     "minute" to intProp("set_alarm 分钟 0..59", 0, 59),
@@ -1062,6 +1069,9 @@ class GlintToolEngine(
             put("showTeacher", ThemePrefs.showTeacherOnCard.value)
             put("showLocation", ThemePrefs.showLocationOnCard.value)
             put("showNonCurrentWeek", ThemePrefs.showNonCurrentWeek.value)
+            put("showSaturday", ThemePrefs.showSaturday.value)
+            put("showSunday", ThemePrefs.showSunday.value)
+            put("autoHideEmptyWeekend", ThemePrefs.autoHideEmptyWeekend.value)
             put("wallpaperType", ThemePrefs.wallpaperType.value.name)
             put("wallpaperDimAlpha", ThemePrefs.wallpaperDimAlpha.value)
             put("widgetHideFinished", ThemePrefs.widgetHideFinished.value)
@@ -1589,6 +1599,9 @@ class GlintToolEngine(
         args.bool("showTeacher")?.let { ThemePrefs.setShowTeacherOnCard(context, it); applied.add("显示教师=$it") }
         args.bool("showLocation")?.let { ThemePrefs.setShowLocationOnCard(context, it); applied.add("显示地点=$it") }
         args.bool("showNonCurrentWeek")?.let { ThemePrefs.setShowNonCurrentWeek(context, it); applied.add("显示非本周=$it") }
+        args.bool("showSaturday")?.let { ThemePrefs.setShowSaturday(context, it); applied.add("显示周六=$it") }
+        args.bool("showSunday")?.let { ThemePrefs.setShowSunday(context, it); applied.add("显示周日=$it") }
+        args.bool("autoHideEmptyWeekend")?.let { ThemePrefs.setAutoHideEmptyWeekend(context, it); applied.add("空周末自动隐藏=$it") }
         args.float("wallpaperDimAlpha")?.let { ThemePrefs.setWallpaperDimAlpha(context, it); applied.add("壁纸压暗=$it") }
         args.bool("widgetHideFinished")?.let { ThemePrefs.setWidgetHideFinished(context, it); applied.add("小组件隐藏已结束=$it") }
         args.bool("widgetAutoTomorrow")?.let { ThemePrefs.setWidgetAutoTomorrow(context, it); applied.add("小组件自动明日=$it") }
@@ -1632,6 +1645,7 @@ class GlintToolEngine(
             targetAppPackage = if (p.containsKey("targetAppPackage")) GlintToolSchemas.sanitizeText(p.str("targetAppPackage"), 120).ifEmpty { null } else base.targetAppPackage,
             targetAppLabel = if (p.containsKey("targetAppLabel")) GlintToolSchemas.sanitizeText(p.str("targetAppLabel"), 40).ifEmpty { null } else base.targetAppLabel,
             appLaunchMode = p.str("appLaunchMode")?.let { v -> AppLaunchMode.entries.firstOrNull { it.name.equals(v, true) } } ?: base.appLaunchMode,
+            freezerBackend = p.str("freezerBackend")?.let { v -> FreezerBackend.entries.firstOrNull { it.name.equals(v, true) } } ?: base.freezerBackend,
             hailAction = p.str("hailAction")?.let { v -> HailPreAction.entries.firstOrNull { it.name.equals(v, true) } } ?: base.hailAction,
             hailTargetPackage = if (p.containsKey("hailTargetPackage")) GlintToolSchemas.sanitizeText(p.str("hailTargetPackage"), 120).ifEmpty { null } else base.hailTargetPackage,
             hailTargetLabel = if (p.containsKey("hailTargetLabel")) GlintToolSchemas.sanitizeText(p.str("hailTargetLabel"), 40).ifEmpty { null } else base.hailTargetLabel,
@@ -1652,6 +1666,7 @@ class GlintToolEngine(
             keepStateDuringBackToBack = p.bool("keepStateDuringBackToBack") ?: base.keepStateDuringBackToBack,
             targetAppPackage = if (p.containsKey("targetAppPackage")) GlintToolSchemas.sanitizeText(p.str("targetAppPackage"), 120).ifEmpty { null } else base.targetAppPackage,
             targetAppLabel = if (p.containsKey("targetAppLabel")) GlintToolSchemas.sanitizeText(p.str("targetAppLabel"), 40).ifEmpty { null } else base.targetAppLabel,
+            freezerBackend = p.str("freezerBackend")?.let { v -> FreezerBackend.entries.firstOrNull { it.name.equals(v, true) } } ?: base.freezerBackend,
             hailAction = p.str("hailAction")?.let { v -> HailPostAction.entries.firstOrNull { it.name.equals(v, true) } } ?: base.hailAction,
             hailTargetPackage = if (p.containsKey("hailTargetPackage")) GlintToolSchemas.sanitizeText(p.str("hailTargetPackage"), 120).ifEmpty { null } else base.hailTargetPackage,
             hailTargetLabel = if (p.containsKey("hailTargetLabel")) GlintToolSchemas.sanitizeText(p.str("hailTargetLabel"), 40).ifEmpty { null } else base.hailTargetLabel,
@@ -1718,6 +1733,7 @@ class GlintToolEngine(
         put("targetAppPackage", c.targetAppPackage ?: "")
         put("targetAppLabel", c.targetAppLabel ?: "")
         put("appLaunchMode", c.appLaunchMode.name)
+        put("freezerBackend", c.freezerBackend.name)
         put("hailAction", c.hailAction.name)
         put("hailTargetPackage", c.hailTargetPackage ?: "")
         put("hailTagName", c.hailTagName)
@@ -1734,6 +1750,7 @@ class GlintToolEngine(
         put("keepStateDuringBackToBack", c.keepStateDuringBackToBack)
         put("targetAppPackage", c.targetAppPackage ?: "")
         put("targetAppLabel", c.targetAppLabel ?: "")
+        put("freezerBackend", c.freezerBackend.name)
         put("hailAction", c.hailAction.name)
         put("hailTargetPackage", c.hailTargetPackage ?: "")
         put("hailTagName", c.hailTagName)
@@ -1900,7 +1917,12 @@ class GlintToolEngine(
                 deviceControl.setBrightness(pct)
             }
             "open_app" -> deviceControl.openApp(args.str("app").orEmpty())
-            "hail" -> deviceControl.hailAction(args.str("hailAction").orEmpty(), args.str("app"), args.str("hailTag"))
+            "hail" -> deviceControl.hailAction(
+                args.str("hailAction").orEmpty(),
+                args.str("app"),
+                args.str("hailTag"),
+                args.str("freezerBackend")
+            )
             "set_alarm" -> {
                 val h = args.int("hour") ?: return errorResult("缺少 hour")
                 val m = args.int("minute") ?: return errorResult("缺少 minute")

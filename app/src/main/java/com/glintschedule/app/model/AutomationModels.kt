@@ -38,20 +38,37 @@ enum class TaskTriggerPhase(val label: String) {
 }
 
 @Serializable
+enum class FreezerBackend(
+    val label: String,
+    val packageName: String?,
+    val shortDesc: String
+) {
+    AUTO("自动匹配", null, "按 雹→小黑屋→冰箱→空调狗→炼妖壶→灭霸→黑阈 自动调用"),
+    HAIL("雹 (Hail)", "com.aistra.hail", "支持单应用解冻/启动/冻结、标签与自动冻结"),
+    BLACKROOM("小黑屋", "web1n.stopapp", "支持单应用解冻启动、冻结与一键全部冻结"),
+    ICEBOX("冰箱 (Ice Box)", "com.catchingnow.icebox", "支持单应用解冻启动、冻结与一键全部冻结"),
+    AIRFROZEN("空调狗", "me.yourbay.airfrozen", "支持单应用解冻启动与一键冻结"),
+    ISLAND("炼妖壶 (Island)", "com.oasisfeng.island", "支持冻结/解冻应用"),
+    THANOX("灭霸 (Thanox)", "github.tornaco.android.thanos", "支持 Thanox / Pro 应用启停"),
+    BREVENT("黑阈 (Brevent)", "me.piebridge.brevent", "支持停用待机联动"),
+    ROOT_SHELL("Root (pm)", null, "通过 su 直接执行 pm enable / disable-user")
+}
+
+@Serializable
 enum class HailPreAction(val label: String) {
     NONE("不操作"),
-    UNFREEZE_PACKAGE("通过雹解冻应用"),
-    LAUNCH_PACKAGE("通过雹解冻并启动应用"),
-    UNFREEZE_TAG("通过雹解冻标签")
+    UNFREEZE_PACKAGE("解冻应用"),
+    LAUNCH_PACKAGE("解冻并启动"),
+    UNFREEZE_TAG("解冻标签（雹）")
 }
 
 @Serializable
 enum class HailPostAction(val label: String) {
     NONE("不操作"),
-    FREEZE_PACKAGE("通过雹冻结应用"),
-    FREEZE_TAG("通过雹冻结标签"),
-    FREEZE_AUTO("触发雹自动冻结"),
-    FREEZE_NON_WHITELISTED("通过雹冻结非白名单应用")
+    FREEZE_PACKAGE("冻结应用"),
+    FREEZE_TAG("冻结标签（雹）"),
+    FREEZE_AUTO("自动一键冻结"),
+    FREEZE_NON_WHITELISTED("冻结非白名单（雹）")
 }
 
 data class CampusAppPreset(
@@ -62,8 +79,15 @@ data class CampusAppPreset(
 
 object CampusAppPresets {
     const val PKG_HAIL = "com.aistra.hail"
+    const val PKG_BLACKROOM = "web1n.stopapp"
+    const val PKG_ICEBOX = "com.catchingnow.icebox"
+    const val PKG_AIRFROZEN = "me.yourbay.airfrozen"
+    const val PKG_ISLAND = "com.oasisfeng.island"
+    const val PKG_THANOX = "github.tornaco.android.thanos"
+    const val PKG_THANOX_PRO = "github.tornaco.android.thanos.pro"
     const val PKG_BREVENT = "me.piebridge.brevent"
     const val PKG_SHIZUKU = "moe.shizuku.privileged.api"
+    const val PKG_DHIZUKU = "com.rosan.dhizuku"
 
     val all: List<CampusAppPreset> = listOf(
         CampusAppPreset("学习通", "com.chaoxing.mobile", "教学签到"),
@@ -97,6 +121,7 @@ data class PreClassActionConfig(
     val targetAppPackage: String? = null,
     val targetAppLabel: String? = null,
     val appLaunchMode: AppLaunchMode = AppLaunchMode.NOTIFICATION_ACTION,
+    val freezerBackend: FreezerBackend = FreezerBackend.AUTO,
     val hailAction: HailPreAction = HailPreAction.NONE,
     val hailTargetPackage: String? = null,
     val hailTargetLabel: String? = null,
@@ -115,6 +140,7 @@ data class PostClassActionConfig(
     val keepStateDuringBackToBack: Boolean = true,
     val targetAppPackage: String? = null,
     val targetAppLabel: String? = null,
+    val freezerBackend: FreezerBackend = FreezerBackend.AUTO,
     val hailAction: HailPostAction = HailPostAction.NONE,
     val hailTargetPackage: String? = null,
     val hailTargetLabel: String? = null,

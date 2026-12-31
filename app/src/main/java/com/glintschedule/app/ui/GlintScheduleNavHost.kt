@@ -26,11 +26,14 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
@@ -89,9 +92,12 @@ import com.glintschedule.app.ui.theme.LocalBackdropLayer
 import com.glintschedule.app.ui.theme.LocalDockVisible
 import com.glintschedule.app.ui.theme.LocalHazeState
 import com.glintschedule.app.ui.theme.LocalPureColors
+import com.glintschedule.app.ui.theme.LocalWindowLayoutClass
 import com.glintschedule.app.ui.theme.PureBottomDock
 import com.glintschedule.app.ui.theme.PureDockItem
 import com.glintschedule.app.ui.theme.PureGlassBackdrop
+import com.glintschedule.app.ui.theme.PureNavigationRail
+import com.glintschedule.app.ui.theme.WindowLayoutClass
 import com.glintschedule.app.util.AppShortcutHelper
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
@@ -269,39 +275,61 @@ fun GlintScheduleNavHost(
         }
     }
 
-    val effectiveDockVisible = !autoHideDock || dockVisible
     val hazeState = remember { HazeState() }
     val backdropLayer = rememberGraphicsLayer()
 
-    CompositionLocalProvider(
-        LocalHazeState provides hazeState,
-        LocalBackdropLayer provides backdropLayer,
-        LocalDockVisible provides effectiveDockVisible
-    ) {
-        Box(modifier = Modifier.fillMaxSize()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .nestedScroll(dockScrollConnection)
-                    .then(
-                        if (liquidGlass && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                            Modifier.drawWithContent {
-                                backdropLayer.record {
-                                    this@drawWithContent.drawContent()
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val layoutClass = WindowLayoutClass.fromWidth(maxWidth)
+        val useSideRail = layoutClass == WindowLayoutClass.EXPANDED && showBottomBar
+        val effectiveDockVisible = if (useSideRail) false else (!autoHideDock || dockVisible)
+
+        CompositionLocalProvider(
+            LocalHazeState provides hazeState,
+            LocalBackdropLayer provides backdropLayer,
+            LocalDockVisible provides effectiveDockVisible,
+            LocalWindowLayoutClass provides layoutClass
+        ) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                Row(modifier = Modifier.fillMaxSize()) {
+                    if (useSideRail) {
+                        PureNavigationRail(
+                            items = bottomTabs,
+                            selectedRoute = currentRoute,
+                            onSelect = { route ->
+                                if (currentRoute != route) {
+                                    navController.navigate(route) {
+                                        popUpTo("schedule") { saveState = true }
+                                        launchSingleTop = true
+                                        restoreState = true
+                                    }
                                 }
-                                drawLayer(backdropLayer)
                             }
-                        } else Modifier
-                    )
-                    .hazeSource(state = hazeState)
-                    .then(
-                        if (showBottomBar && !liquidGlass && effectiveDockVisible) {
-                            Modifier.navigationBarsPadding().padding(bottom = 58.dp)
-                        } else Modifier
-                    )
-            ) {
-                PureGlassBackdrop(enabled = liquidGlass)
-                NavHost(
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxSize()
+                            .nestedScroll(dockScrollConnection)
+                            .then(
+                                if (liquidGlass && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                    Modifier.drawWithContent {
+                                        backdropLayer.record {
+                                            this@drawWithContent.drawContent()
+                                        }
+                                        drawLayer(backdropLayer)
+                                    }
+                                } else Modifier
+                            )
+                            .hazeSource(state = hazeState)
+                            .then(
+                                if (showBottomBar && !useSideRail && !liquidGlass && effectiveDockVisible) {
+                                    Modifier.navigationBarsPadding().padding(bottom = 58.dp)
+                                } else Modifier
+                            )
+                    ) {
+                        PureGlassBackdrop(enabled = liquidGlass)
+                        NavHost(
                     navController = navController,
                     startDestination = "schedule",
                     enterTransition = { navEnterTransition(motionPreset) },
@@ -364,7 +392,13 @@ fun GlintScheduleNavHost(
                             onOpenSemesterManage = { navController.navigate("settings_semester") },
                             onOpenAiAssistant = { navController.navigate("ai_assistant") },
                             onOpenMcpServer = { navController.navigate("mcp_server") },
-                            onOpenPermissionDoctor = { navController.navigate("permissions") }
+                            onOpenPermissionDoctor = { navController.navigate("permissions") },
+                            onOpenGuide = {
+                                navController.navigate("schedule") {
+                                    popUpTo("schedule") { saveState = true }
+                                    launchSingleTop = true
+                                }
+                            }
                         )
                     }
                     composable("ai_assistant") {
@@ -471,9 +505,10 @@ fun GlintScheduleNavHost(
                         PermissionDoctorScreen(onBack = { navController.popBackStack() })
                     }
                 }
+                }
             }
 
-            if (showBottomBar) {
+            if (showBottomBar && !useSideRail) {
                 val dockEnter = when (motionPreset) {
                     MotionPreset.REDUCED -> EnterTransition.None
                     MotionPreset.SNAPPY -> slideInVertically(tween(140)) { it } + fadeIn(tween(140))
@@ -490,20 +525,26 @@ fun GlintScheduleNavHost(
                     exit = dockExit,
                     modifier = Modifier.align(Alignment.BottomCenter)
                 ) {
-                    PureBottomDock(
-                        items = bottomTabs,
-                        selectedRoute = currentRoute,
-                        onSelect = { route ->
-                            if (currentRoute != route) {
-                                navController.navigate(route) {
-                                    popUpTo("schedule") { saveState = true }
-                                    launchSingleTop = true
-                                    restoreState = true
+                    Box(
+                        modifier = if (layoutClass == WindowLayoutClass.MEDIUM) {
+                            Modifier.widthIn(max = 460.dp)
+                        } else Modifier
+                    ) {
+                        PureBottomDock(
+                            items = bottomTabs,
+                            selectedRoute = currentRoute,
+                            onSelect = { route ->
+                                if (currentRoute != route) {
+                                    navController.navigate(route) {
+                                        popUpTo("schedule") { saveState = true }
+                                        launchSingleTop = true
+                                        restoreState = true
+                                    }
                                 }
-                            }
-                        },
-                        hazeState = hazeState
-                    )
+                            },
+                            hazeState = hazeState
+                        )
+                    }
                 }
 
                 // Subtle restore handle when auto-hidden so user can tap or swipe up anytime
@@ -536,6 +577,7 @@ fun GlintScheduleNavHost(
                 }
             }
         }
+    }
     }
 
     pendingImportPayload?.let { (type, content) ->

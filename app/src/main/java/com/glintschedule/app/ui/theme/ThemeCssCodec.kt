@@ -39,7 +39,20 @@ data class ThemeStyleSheet(
     val showTeacher: Boolean = false,
     val showLocation: Boolean = true,
     val wallpaperDimAlpha: Float = 0.34f,
-    val paletteHexes: List<String> = ThemeCssCodec.DEFAULT_PALETTE
+    val paletteHexes: List<String> = ThemeCssCodec.DEFAULT_PALETTE,
+    val showSaturday: Boolean = true,
+    val showSunday: Boolean = true,
+    val autoHideEmptyWeekend: Boolean = false,
+    val showSectionTime: Boolean = true,
+    val headerFontSizeSp: Int = 11,
+    val nonCurrentWeekOpacity: Float = 0.48f,
+    val cardTextCenterH: Boolean = false,
+    val cardTextCenterV: Boolean = false,
+    val showTimeOnCard: Boolean = false,
+    val showLocationAtPrefix: Boolean = false,
+    val showNoteOnCard: Boolean = false,
+    val dashedCardBorder: Boolean = false,
+    val cardBorderUseCourseColor: Boolean = true
 )
 
 data class ThemePreset(
@@ -189,6 +202,19 @@ object ThemeCssCodec {
             appendLine("  --show-teacher: ${sheet.showTeacher};")
             appendLine("  --show-location: ${sheet.showLocation};")
             appendLine("  --wallpaper-dim: $dim;")
+            appendLine("  --show-saturday: ${sheet.showSaturday};")
+            appendLine("  --show-sunday: ${sheet.showSunday};")
+            appendLine("  --auto-hide-weekend: ${sheet.autoHideEmptyWeekend};")
+            appendLine("  --show-section-time: ${sheet.showSectionTime};")
+            appendLine("  --header-font-size: ${sheet.headerFontSizeSp}sp;")
+            appendLine("  --off-week-opacity: ${(sheet.nonCurrentWeekOpacity * 100).roundToInt() / 100f};")
+            appendLine("  --card-center-h: ${sheet.cardTextCenterH};")
+            appendLine("  --card-center-v: ${sheet.cardTextCenterV};")
+            appendLine("  --show-time: ${sheet.showTimeOnCard};")
+            appendLine("  --location-at-prefix: ${sheet.showLocationAtPrefix};")
+            appendLine("  --show-note: ${sheet.showNoteOnCard};")
+            appendLine("  --dashed-border: ${sheet.dashedCardBorder};")
+            appendLine("  --border-use-course-color: ${sheet.cardBorderUseCourseColor};")
             appendLine("  --palette: ${sheet.paletteHexes.joinToString(", ")};")
             append("}")
         }
@@ -280,6 +306,45 @@ object ThemeCssCodec {
                 "wallpaper-dim" -> parseNumber(value)?.let {
                     sheet = sheet.copy(wallpaperDimAlpha = it.coerceIn(0.05f, 0.75f)); applied++
                 } ?: warnings.add("无效遮罩浓度：$value")
+                "show-saturday" -> parseBool(value)?.let {
+                    sheet = sheet.copy(showSaturday = it); applied++
+                } ?: warnings.add("无效布尔值：$value")
+                "show-sunday" -> parseBool(value)?.let {
+                    sheet = sheet.copy(showSunday = it); applied++
+                } ?: warnings.add("无效布尔值：$value")
+                "auto-hide-weekend" -> parseBool(value)?.let {
+                    sheet = sheet.copy(autoHideEmptyWeekend = it); applied++
+                } ?: warnings.add("无效布尔值：$value")
+                "show-section-time" -> parseBool(value)?.let {
+                    sheet = sheet.copy(showSectionTime = it); applied++
+                } ?: warnings.add("无效布尔值：$value")
+                "header-font-size" -> parseNumber(value.removeSuffix("sp"))?.let {
+                    sheet = sheet.copy(headerFontSizeSp = it.roundToInt().coerceIn(9, 15)); applied++
+                } ?: warnings.add("无效表头字号：$value")
+                "off-week-opacity" -> parseNumber(value)?.let {
+                    sheet = sheet.copy(nonCurrentWeekOpacity = it.coerceIn(0.15f, 0.85f)); applied++
+                } ?: warnings.add("无效非本周不透明度：$value")
+                "card-center-h" -> parseBool(value)?.let {
+                    sheet = sheet.copy(cardTextCenterH = it); applied++
+                } ?: warnings.add("无效布尔值：$value")
+                "card-center-v" -> parseBool(value)?.let {
+                    sheet = sheet.copy(cardTextCenterV = it); applied++
+                } ?: warnings.add("无效布尔值：$value")
+                "show-time" -> parseBool(value)?.let {
+                    sheet = sheet.copy(showTimeOnCard = it); applied++
+                } ?: warnings.add("无效布尔值：$value")
+                "location-at-prefix" -> parseBool(value)?.let {
+                    sheet = sheet.copy(showLocationAtPrefix = it); applied++
+                } ?: warnings.add("无效布尔值：$value")
+                "show-note" -> parseBool(value)?.let {
+                    sheet = sheet.copy(showNoteOnCard = it); applied++
+                } ?: warnings.add("无效布尔值：$value")
+                "dashed-border" -> parseBool(value)?.let {
+                    sheet = sheet.copy(dashedCardBorder = it); applied++
+                } ?: warnings.add("无效布尔值：$value")
+                "border-use-course-color" -> parseBool(value)?.let {
+                    sheet = sheet.copy(cardBorderUseCourseColor = it); applied++
+                } ?: warnings.add("无效布尔值：$value")
                 "palette" -> {
                     val colors = value.split(',').mapNotNull { normalizeHex(it) }
                     if (colors.isNotEmpty()) {

@@ -1,5 +1,10 @@
 package com.glintschedule.app.ui.settings
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -17,6 +22,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -34,8 +40,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.glintschedule.app.data.db.SectionTimeEntity
+import com.glintschedule.app.ui.theme.AdaptiveCenteredColumn
 import com.glintschedule.app.ui.theme.GlintIcons
-import com.glintschedule.app.ui.theme.GlintTimePickerDialog
+import com.glintschedule.app.ui.theme.GlintInlineTimeWheel
+import com.glintschedule.app.ui.theme.GlintPillChip
 import com.glintschedule.app.ui.theme.LocalPureColors
 import com.glintschedule.app.ui.theme.PureCard
 import com.glintschedule.app.ui.theme.PureHeaderBar
@@ -73,43 +81,75 @@ fun SectionTimeEditorScreen(
                 }
             }
         )
+        AdaptiveCenteredColumn(maxWidth = 720.dp, modifier = Modifier.weight(1f)) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(14.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             itemsIndexed(items) { idx, slot ->
-                PureCard(cornerRadius = 14.dp) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text("第 ${slot.sectionNumber} 节", fontWeight = FontWeight.SemiBold, fontSize = 14.5.sp, color = colors.textPrimary)
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(
-                                onClick = { editingTarget = EditingSlotTarget(idx, isStart = true) },
-                                shape = RoundedCornerShape(12.dp),
-                                border = BorderStroke(1.dp, colors.border),
-                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp)
-                            ) {
-                                Text(
-                                    WeekMaskUtils.formatMinuteOfDay(slot.startMinuteOfDay),
-                                    color = colors.accent,
-                                    fontWeight = FontWeight.SemiBold
+                val isStartActive = editingTarget?.index == idx && editingTarget?.isStart == true
+                val isEndActive = editingTarget?.index == idx && editingTarget?.isStart == false
+                val isExpanded = isStartActive || isEndActive
+                PureCard(cornerRadius = 16.dp) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text("第 ${slot.sectionNumber} 节", fontWeight = FontWeight.SemiBold, fontSize = 14.5.sp, color = colors.textPrimary)
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                GlintPillChip(
+                                    text = WeekMaskUtils.formatMinuteOfDay(slot.startMinuteOfDay),
+                                    active = isStartActive,
+                                    onClick = {
+                                        editingTarget = if (isStartActive) null else EditingSlotTarget(idx, isStart = true)
+                                    }
+                                )
+                                Text("—", color = colors.textMuted)
+                                GlintPillChip(
+                                    text = WeekMaskUtils.formatMinuteOfDay(slot.endMinuteOfDay),
+                                    active = isEndActive,
+                                    onClick = {
+                                        editingTarget = if (isEndActive) null else EditingSlotTarget(idx, isStart = false)
+                                    }
                                 )
                             }
-                            Text("—", color = colors.textMuted)
-                            OutlinedButton(
-                                onClick = { editingTarget = EditingSlotTarget(idx, isStart = false) },
-                                shape = RoundedCornerShape(12.dp),
-                                border = BorderStroke(1.dp, colors.border),
-                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp)
-                            ) {
+                        }
+                        AnimatedVisibility(
+                            visible = isExpanded,
+                            enter = expandVertically() + fadeIn(),
+                            exit = shrinkVertically() + fadeOut()
+                        ) {
+                            val editStart = editingTarget?.isStart ?: true
+                            val activeMin = if (editStart) slot.startMinuteOfDay else slot.endMinuteOfDay
+                            Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)) {
+                                HorizontalDivider(thickness = 0.6.dp, color = colors.border.copy(alpha = 0.55f))
                                 Text(
-                                    WeekMaskUtils.formatMinuteOfDay(slot.endMinuteOfDay),
-                                    color = colors.accent,
-                                    fontWeight = FontWeight.SemiBold
+                                    text = if (editStart) "调整开始时间（自动保持课时时长）" else "调整结束时间（≥ 开始后 10 分钟）",
+                                    fontSize = 11.5.sp,
+                                    color = colors.textMuted,
+                                    modifier = Modifier.padding(top = 8.dp, bottom = 2.dp)
+                                )
+                                GlintInlineTimeWheel(
+                                    hour = activeMin / 60,
+                                    minute = activeMin % 60,
+                                    onTimeChange = { h, m ->
+                                        val picked = h * 60 + m
+                                        val cur = items[idx]
+                                        if (editStart) {
+                                            val duration = (cur.endMinuteOfDay - cur.startMinuteOfDay).coerceAtLeast(30)
+                                            items[idx] = cur.copy(
+                                                startMinuteOfDay = picked,
+                                                endMinuteOfDay = (picked + duration).coerceAtMost(23 * 60 + 59)
+                                            )
+                                        } else {
+                                            items[idx] = cur.copy(
+                                                endMinuteOfDay = picked.coerceAtLeast(cur.startMinuteOfDay + 10)
+                                            )
+                                        }
+                                    }
                                 )
                             }
                         }
@@ -117,33 +157,6 @@ fun SectionTimeEditorScreen(
                 }
             }
         }
-    }
-
-    editingTarget?.let { target ->
-        val slot = items.getOrNull(target.index)
-        if (slot != null) {
-            val initMin = if (target.isStart) slot.startMinuteOfDay else slot.endMinuteOfDay
-            GlintTimePickerDialog(
-                initialHour = initMin / 60,
-                initialMinute = initMin % 60,
-                title = "第 ${slot.sectionNumber} 节 · ${if (target.isStart) "开始时间" else "结束时间"}",
-                subtitle = if (target.isStart) "将自动保持该节课时长度" else "不能早于开始时间 10 分钟",
-                onDismiss = { editingTarget = null },
-                onConfirm = { h, m ->
-                    val picked = h * 60 + m
-                    if (target.isStart) {
-                        val duration = (slot.endMinuteOfDay - slot.startMinuteOfDay).coerceAtLeast(30)
-                        items[target.index] = slot.copy(
-                            startMinuteOfDay = picked,
-                            endMinuteOfDay = (picked + duration).coerceAtMost(23 * 60 + 59)
-                        )
-                    } else {
-                        val newEnd = picked.coerceAtLeast(slot.startMinuteOfDay + 10)
-                        items[target.index] = slot.copy(endMinuteOfDay = newEnd)
-                    }
-                    editingTarget = null
-                }
-            )
         }
     }
 

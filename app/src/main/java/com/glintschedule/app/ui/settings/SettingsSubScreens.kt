@@ -82,6 +82,7 @@ import com.glintschedule.app.importer.CourseImportParsers
 import com.glintschedule.app.ui.automation.SwitchRow
 import com.glintschedule.app.ui.schedule.AppUiState
 import com.glintschedule.app.ui.schedule.CourseGridCard
+import com.glintschedule.app.ui.theme.AdaptiveCenteredColumn
 import com.glintschedule.app.ui.theme.CourseCardStyle
 import com.glintschedule.app.ui.theme.GlintCalendarDialog
 import com.glintschedule.app.ui.theme.GlintIcons
@@ -141,6 +142,19 @@ fun AppearanceSettingsScreen(
     val showTeacher by ThemePrefs.showTeacherOnCard.collectAsState()
     val showLocation by ThemePrefs.showLocationOnCard.collectAsState()
     val palette by ThemePrefs.customPaletteHexes.collectAsState()
+    val showSaturday by ThemePrefs.showSaturday.collectAsState()
+    val showSunday by ThemePrefs.showSunday.collectAsState()
+    val autoHideEmptyWeekend by ThemePrefs.autoHideEmptyWeekend.collectAsState()
+    val showSectionTime by ThemePrefs.showSectionTime.collectAsState()
+    val headerFontSizeSp by ThemePrefs.headerFontSizeSp.collectAsState()
+    val nonCurrentWeekOpacity by ThemePrefs.nonCurrentWeekOpacity.collectAsState()
+    val cardTextCenterH by ThemePrefs.cardTextCenterH.collectAsState()
+    val cardTextCenterV by ThemePrefs.cardTextCenterV.collectAsState()
+    val showTimeOnCard by ThemePrefs.showTimeOnCard.collectAsState()
+    val showLocationAtPrefix by ThemePrefs.showLocationAtPrefix.collectAsState()
+    val showNoteOnCard by ThemePrefs.showNoteOnCard.collectAsState()
+    val dashedCardBorder by ThemePrefs.dashedCardBorder.collectAsState()
+    val cardBorderUseCourseColor by ThemePrefs.cardBorderUseCourseColor.collectAsState()
 
     var showAccentWheel by remember { mutableStateOf(false) }
     var showCssDialog by remember { mutableStateOf(false) }
@@ -182,6 +196,7 @@ fun AppearanceSettingsScreen(
     Column(modifier = Modifier.fillMaxSize()) {
         PureHeaderBar(title = "外观与课表视效", subtitle = "主题 · 色彩轮盘 · 视频壁纸 · 卡片样式", onBack = onBack)
 
+        AdaptiveCenteredColumn(maxWidth = 720.dp, modifier = Modifier.weight(1f)) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -428,10 +443,74 @@ fun AppearanceSettingsScreen(
                 }
             }
 
-            PureSectionTitle("课程卡片自定义")
+            PureSectionTitle("课表整体")
+            PureCard {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SwitchRow(
+                        title = "显示网格辅助线",
+                        subtitle = "清晰划分节次与日期列",
+                        checked = showGridLines,
+                        onCheckedChange = { ThemePrefs.setShowGridLines(context, it) }
+                    )
+                    SwitchRow(
+                        title = "节数栏显示起止时间",
+                        subtitle = "关闭后左侧节次栏更紧凑，留出更多课程宽度",
+                        checked = showSectionTime,
+                        onCheckedChange = { ThemePrefs.setShowSectionTime(context, it) }
+                    )
+                    Column {
+                        Text("表头文字大小：${headerFontSizeSp}sp", fontWeight = FontWeight.Medium, fontSize = 13.5.sp, color = colors.textPrimary)
+                        Slider(
+                            value = headerFontSizeSp.toFloat(),
+                            onValueChange = { ThemePrefs.setHeaderFontSizeSp(context, it.roundToInt()) },
+                            valueRange = 9f..15f,
+                            steps = 5
+                        )
+                    }
+                    SwitchRow(
+                        title = "显示周六",
+                        checked = showSaturday,
+                        onCheckedChange = { ThemePrefs.setShowSaturday(context, it) }
+                    )
+                    SwitchRow(
+                        title = "显示周日",
+                        checked = showSunday,
+                        onCheckedChange = { ThemePrefs.setShowSunday(context, it) }
+                    )
+                    SwitchRow(
+                        title = "周末无课时自动隐藏",
+                        subtitle = "当前周六/周日没有课程时自动收起对应列，周一至周五更宽敞",
+                        checked = autoHideEmptyWeekend,
+                        onCheckedChange = { ThemePrefs.setAutoHideEmptyWeekend(context, it) }
+                    )
+                    SwitchRow(
+                        title = "显示非本周课程",
+                        subtitle = "以淡化样式同时展示非本周课程",
+                        checked = showNonCurrentWeek,
+                        onCheckedChange = { ThemePrefs.setShowNonCurrentWeek(context, it) }
+                    )
+                    AnimatedVisibility(visible = showNonCurrentWeek) {
+                        Column {
+                            Text(
+                                "非本周课程不透明比：${(nonCurrentWeekOpacity * 100).roundToInt()}%",
+                                fontWeight = FontWeight.Medium,
+                                fontSize = 13.5.sp,
+                                color = colors.textPrimary
+                            )
+                            Slider(
+                                value = nonCurrentWeekOpacity,
+                                onValueChange = { ThemePrefs.setNonCurrentWeekOpacity(context, it) },
+                                valueRange = 0.15f..0.85f
+                            )
+                        }
+                    }
+                }
+            }
+
+            PureSectionTitle("课程格子")
             PureCard {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    // Live miniature preview
+                    // Live miniature preview reflecting all grid/card options immediately
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -439,14 +518,22 @@ fun AppearanceSettingsScreen(
                             .background(colors.canvas)
                             .padding(10.dp)
                     ) {
+                        val previewLoc = if (showLocation) {
+                            if (showLocationAtPrefix) "@教七-110" else "教七-110"
+                        } else ""
+                        val previewLoc2 = if (showLocation) {
+                            if (showLocationAtPrefix) "@综合楼-208" else "综合楼-208"
+                        } else ""
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy((cardGapDp * 2).dp)
                         ) {
                             CourseGridCard(
                                 name = "光电子学",
-                                location = if (showLocation) "教七-110" else "",
+                                location = previewLoc,
                                 teacher = if (showTeacher) "董福龙" else "",
+                                timeLabel = if (showTimeOnCard) "08:00-09:40" else "",
+                                noteText = if (showNoteOnCard) "带实验报告" else "",
                                 badgeText = null,
                                 baseColor = parseCourseColor(palette.getOrElse(0) { "#2563EB" }),
                                 style = cardStyle,
@@ -454,12 +541,18 @@ fun AppearanceSettingsScreen(
                                 opacity = cardOpacity,
                                 fontScale = fontScale,
                                 showStripe = showCardStripe,
-                                modifier = Modifier.weight(1f).height(76.dp)
+                                centerH = cardTextCenterH,
+                                centerV = cardTextCenterV,
+                                dashedBorder = dashedCardBorder,
+                                borderUseCourseColor = cardBorderUseCourseColor,
+                                modifier = Modifier.weight(1f).height(86.dp)
                             )
                             CourseGridCard(
                                 name = "量子力学",
-                                location = if (showLocation) "综合楼-208" else "",
+                                location = previewLoc2,
                                 teacher = if (showTeacher) "李老师" else "",
+                                timeLabel = if (showTimeOnCard) "10:10-11:50" else "",
+                                noteText = if (showNoteOnCard) "随堂测验" else "",
                                 badgeText = "调课",
                                 baseColor = parseCourseColor(palette.getOrElse(1) { "#0D9488" }),
                                 style = cardStyle,
@@ -467,8 +560,12 @@ fun AppearanceSettingsScreen(
                                 opacity = cardOpacity,
                                 fontScale = fontScale,
                                 showStripe = showCardStripe,
+                                centerH = cardTextCenterH,
+                                centerV = cardTextCenterV,
+                                dashedBorder = dashedCardBorder,
+                                borderUseCourseColor = cardBorderUseCourseColor,
                                 hasDot = true,
-                                modifier = Modifier.weight(1f).height(76.dp)
+                                modifier = Modifier.weight(1f).height(86.dp)
                             )
                         }
                     }
@@ -495,7 +592,7 @@ fun AppearanceSettingsScreen(
                     )
 
                     Column {
-                        Text("卡片圆角：${cardCornerRadiusDp}dp", fontWeight = FontWeight.Medium, fontSize = 13.5.sp, color = colors.textPrimary)
+                        Text("格子圆角半径：${cardCornerRadiusDp}dp", fontWeight = FontWeight.Medium, fontSize = 13.5.sp, color = colors.textPrimary)
                         Slider(
                             value = cardCornerRadiusDp.toFloat(),
                             onValueChange = { ThemePrefs.setCardCornerRadiusDp(context, it.roundToInt()) },
@@ -504,7 +601,7 @@ fun AppearanceSettingsScreen(
                         )
                     }
                     Column {
-                        Text("卡片不透明度：${(cardOpacity * 100).roundToInt()}%", fontWeight = FontWeight.Medium, fontSize = 13.5.sp, color = colors.textPrimary)
+                        Text("课程格子不透明度：${(cardOpacity * 100).roundToInt()}%", fontWeight = FontWeight.Medium, fontSize = 13.5.sp, color = colors.textPrimary)
                         Slider(
                             value = cardOpacity,
                             onValueChange = { ThemePrefs.setCardOpacity(context, it) },
@@ -512,7 +609,7 @@ fun AppearanceSettingsScreen(
                         )
                     }
                     Column {
-                        Text("卡片字体大小：${(fontScale * 100).roundToInt()}%", fontWeight = FontWeight.Medium, fontSize = 13.5.sp, color = colors.textPrimary)
+                        Text("课程显示文字大小：${(fontScale * 100).roundToInt()}%", fontWeight = FontWeight.Medium, fontSize = 13.5.sp, color = colors.textPrimary)
                         Slider(
                             value = fontScale,
                             onValueChange = { ThemePrefs.setFontScale(context, it) },
@@ -520,9 +617,15 @@ fun AppearanceSettingsScreen(
                         )
                     }
                     SwitchRow(
-                        title = "显示网格分割线",
-                        checked = showGridLines,
-                        onCheckedChange = { ThemePrefs.setShowGridLines(context, it) }
+                        title = "边框使用课程颜色",
+                        subtitle = "关闭后使用柔和中性细边框",
+                        checked = cardBorderUseCourseColor,
+                        onCheckedChange = { ThemePrefs.setCardBorderUseCourseColor(context, it) }
+                    )
+                    SwitchRow(
+                        title = "格子使用虚线边框",
+                        checked = dashedCardBorder,
+                        onCheckedChange = { ThemePrefs.setDashedCardBorder(context, it) }
                     )
                     SwitchRow(
                         title = "显示左侧彩色竖条",
@@ -530,20 +633,41 @@ fun AppearanceSettingsScreen(
                         onCheckedChange = { ThemePrefs.setShowCardStripe(context, it) }
                     )
                     SwitchRow(
-                        title = "卡片显示上课教室",
+                        title = "格子文字水平居中",
+                        checked = cardTextCenterH,
+                        onCheckedChange = { ThemePrefs.setCardTextCenterH(context, it) }
+                    )
+                    SwitchRow(
+                        title = "格子文字竖直居中",
+                        checked = cardTextCenterV,
+                        onCheckedChange = { ThemePrefs.setCardTextCenterV(context, it) }
+                    )
+                    SwitchRow(
+                        title = "在格子内显示上课时间",
+                        checked = showTimeOnCard,
+                        onCheckedChange = { ThemePrefs.setShowTimeOnCard(context, it) }
+                    )
+                    SwitchRow(
+                        title = "在格子内显示上课地点",
                         checked = showLocation,
                         onCheckedChange = { ThemePrefs.setShowLocationOnCard(context, it) }
                     )
+                    if (showLocation) {
+                        SwitchRow(
+                            title = "上课地点前显示 @",
+                            checked = showLocationAtPrefix,
+                            onCheckedChange = { ThemePrefs.setShowLocationAtPrefix(context, it) }
+                        )
+                    }
                     SwitchRow(
-                        title = "卡片显示任课教师",
+                        title = "在格子内显示授课老师",
                         checked = showTeacher,
                         onCheckedChange = { ThemePrefs.setShowTeacherOnCard(context, it) }
                     )
                     SwitchRow(
-                        title = "显示非本周课程",
-                        subtitle = "以浅灰虚化样式同时展示非本周课程",
-                        checked = showNonCurrentWeek,
-                        onCheckedChange = { ThemePrefs.setShowNonCurrentWeek(context, it) }
+                        title = "在格子内显示备注",
+                        checked = showNoteOnCard,
+                        onCheckedChange = { ThemePrefs.setShowNoteOnCard(context, it) }
                     )
                 }
             }
@@ -566,6 +690,7 @@ fun AppearanceSettingsScreen(
                     )
                 }
             }
+        }
         }
     }
 
