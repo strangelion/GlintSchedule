@@ -147,10 +147,17 @@ fun GlintScheduleNavHost(
 
     // Global Quick Homework / Instant Blackboard Photo Composer state
     var quickComposerVisible by remember { mutableStateOf(false) }
+    var editingTask by remember { mutableStateOf<com.glintschedule.app.data.db.CourseTaskEntity?>(null) }
     var quickCourseId by remember { mutableStateOf<Long?>(null) }
     var quickCourseBadge by remember { mutableStateOf<String?>(null) }
     var quickPhotoPath by remember { mutableStateOf<String?>(null) }
     var pendingCaptureFile by remember { mutableStateOf<File?>(null) }
+
+    fun deleteTempPhotoIfNotOriginal(path: String?) {
+        if (!path.isNullOrBlank() && path != editingTask?.photoPath) {
+            TaskPhotoStore.deletePhoto(context, path)
+        }
+    }
 
     fun resolveLiveMatch() = AppShortcutHelper.resolveRelevantClass(
         ScheduleCalculator.getClassesForDate(
@@ -175,7 +182,7 @@ fun GlintScheduleNavHost(
                 if (ok) {
                     val prev = quickPhotoPath
                     if (prev != null && prev != file.absolutePath) {
-                        TaskPhotoStore.deletePhoto(context, prev)
+                        deleteTempPhotoIfNotOriginal(prev)
                     }
                     quickPhotoPath = file.absolutePath
                     quickComposerVisible = true
@@ -196,7 +203,7 @@ fun GlintScheduleNavHost(
                 val path = withContext(Dispatchers.IO) { TaskPhotoStore.copyFromGalleryUri(context, uri) }
                 if (path != null) {
                     val prev = quickPhotoPath
-                    if (prev != null && prev != path) TaskPhotoStore.deletePhoto(context, prev)
+                    if (prev != null && prev != path) deleteTempPhotoIfNotOriginal(prev)
                     quickPhotoPath = path
                 } else {
                     Toast.makeText(context, "图片读取失败", Toast.LENGTH_SHORT).show()
@@ -217,6 +224,7 @@ fun GlintScheduleNavHost(
     }
 
     fun openQuickHomeworkComposer(courseId: Long?, launchCameraFirst: Boolean, badgeOverride: String? = null) {
+        editingTask = null
         val targetId = courseId?.takeIf { it > 0L }
         val badge = badgeOverride ?: if (targetId != null) {
             val name = state.courses.firstOrNull { it.course.id == targetId }?.course?.name
@@ -225,6 +233,20 @@ fun GlintScheduleNavHost(
         quickCourseId = targetId
         quickCourseBadge = badge
         quickPhotoPath = null
+        if (launchCameraFirst) {
+            launchHomeworkCamera()
+        } else {
+            quickComposerVisible = true
+        }
+    }
+
+    fun openEditTaskComposer(task: com.glintschedule.app.data.db.CourseTaskEntity, launchCameraFirst: Boolean = false) {
+        editingTask = task
+        quickCourseId = task.courseId
+        quickCourseBadge = task.courseId?.let { cid ->
+            state.courses.firstOrNull { it.course.id == cid }?.course?.name?.let { "正在编辑 · $it" }
+        }
+        quickPhotoPath = task.photoPath
         if (launchCameraFirst) {
             launchHomeworkCamera()
         } else {
@@ -421,48 +443,52 @@ fun GlintScheduleNavHost(
             LocalWindowLayoutInfo provides layoutInfo
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
-                // Render unified glass ambient backdrop BEHIND both the NavigationRail and NavHost content
-                PureGlassBackdrop(enabled = liquidGlass)
-                Row(modifier = Modifier.fillMaxSize()) {
-                    if (useSideRail) {
-                        PureNavigationRail(
-                            items = bottomTabs,
-                            selectedRoute = currentRoute,
-                            compact = layoutInfo.isShortLandscape,
-                            onSelect = { route ->
-                                if (currentRoute != route) {
-                                    navController.navigate(route) {
-                                        popUpTo("schedule") { saveState = true }
-                                        launchSingleTop = true
-                                        restoreState = true
+                // Record BOTH ambient backdrop AND NavHost content so Liquid Glass & Haze never sample transparent black
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .then(
+                            if (liquidGlass && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                Modifier.drawWithContent {
+                                    backdropLayer.record {
+                                        this@drawWithContent.drawContent()
+                                    }
+                                    drawLayer(backdropLayer)
+                                }
+                            } else Modifier
+                        )
+                        .hazeSource(state = hazeState)
+                ) {
+                    PureGlassBackdrop(enabled = liquidGlass)
+                    Row(modifier = Modifier.fillMaxSize()) {
+                        if (useSideRail) {
+                            PureNavigationRail(
+                                items = bottomTabs,
+                                selectedRoute = currentRoute,
+                                compact = layoutInfo.isShortLandscape,
+                                onSelect = { route ->
+                                    if (currentRoute != route) {
+                                        navController.navigate(route) {
+                                            popUpTo("schedule") { saveState = true }
+                                            launchSingleTop = true
+                                            restoreState = true
+                                        }
                                     }
                                 }
-                            }
-                        )
-                    }
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxSize()
-                            .nestedScroll(dockScrollConnection)
-                            .then(
-                                if (liquidGlass && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                    Modifier.drawWithContent {
-                                        backdropLayer.record {
-                                            this@drawWithContent.drawContent()
-                                        }
-                                        drawLayer(backdropLayer)
-                                    }
-                                } else Modifier
                             )
-                            .hazeSource(state = hazeState)
-                            .then(
-                                if (showBottomBar && !useSideRail && !liquidGlass && effectiveDockVisible) {
-                                    Modifier.navigationBarsPadding().padding(bottom = 58.dp)
-                                } else Modifier
-                            )
-                    ) {
-                        NavHost(
+                        }
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxSize()
+                                .nestedScroll(dockScrollConnection)
+                                .then(
+                                    if (showBottomBar && !useSideRail && !liquidGlass && effectiveDockVisible) {
+                                        Modifier.navigationBarsPadding().padding(bottom = 58.dp)
+                                    } else Modifier
+                                )
+                        ) {
+                            NavHost(
                     navController = navController,
                     startDestination = "schedule",
                     enterTransition = {
@@ -596,9 +622,23 @@ fun GlintScheduleNavHost(
                             onOpenQuickComposer = { cid, cameraFirst ->
                                 openQuickHomeworkComposer(cid, launchCameraFirst = cameraFirst)
                             },
-                            onAskAiWithPhoto = { path, cName ->
-                                val hint = if (cName.isNotBlank()) "这是「$cName」的板书/作业照片，请帮我识别内容并整理成待办作业。"
-                                else "请帮我识别这张板书/作业照片里的内容，并整理成待办或课程提醒。"
+                            onEditTask = { task ->
+                                openEditTaskComposer(task, launchCameraFirst = false)
+                            },
+                            onCapturePhotoForTask = { task ->
+                                openEditTaskComposer(task, launchCameraFirst = true)
+                            },
+                            onAskAiWithTask = { path, title, cName ->
+                                val hint = when {
+                                    !path.isNullOrBlank() && cName.isNotBlank() ->
+                                        "这是「$cName」的待办「$title」板书/作业照片，请帮我识别内容并整理要点。"
+                                    !path.isNullOrBlank() ->
+                                        "这是待办「$title」的板书/作业照片，请帮我识别内容并整理要点。"
+                                    cName.isNotBlank() ->
+                                        "关于「$cName」的待办「$title」，请帮我拆解执行步骤并给出复习/完成建议。"
+                                    else ->
+                                        "关于待办「$title」，请帮我拆解步骤并给出完成建议。"
+                                }
                                 AiPhotoHandoff.offer(path, hint)
                                 navController.navigate("ai_assistant") { launchSingleTop = true }
                             },
@@ -740,6 +780,7 @@ fun GlintScheduleNavHost(
                     }
                 }
                 }
+                }
             }
 
             if (showBottomBar && !useSideRail) {
@@ -815,18 +856,27 @@ fun GlintScheduleNavHost(
     }
 
     if (quickComposerVisible) {
+        val currentEditing = editingTask
         QuickHomeworkComposerSheet(
             courses = state.courses,
+            semesterConfig = state.semesterConfig,
+            sectionTimes = state.sectionTimes,
+            exceptions = state.exceptions,
+            daySwaps = state.daySwaps,
             initialCourseId = quickCourseId,
             initialCourseBadge = quickCourseBadge,
             photoPath = quickPhotoPath,
+            editingTask = currentEditing,
             onCapturePhoto = { launchHomeworkCamera() },
             onPickGalleryPhoto = { galleryHomeworkLauncher.launch("image/*") },
             onRemovePhoto = {
-                quickPhotoPath?.let { TaskPhotoStore.deletePhoto(context, it) }
+                deleteTempPhotoIfNotOriginal(quickPhotoPath)
                 quickPhotoPath = null
             },
             onAskAiWithPhoto = { path, cName ->
+                deleteTempPhotoIfNotOriginal(quickPhotoPath)
+                quickPhotoPath = null
+                editingTask = null
                 quickComposerVisible = false
                 val hint = if (cName.isNotBlank()) "这是「$cName」的板书/作业照片，请帮我识别并整理成待办作业。"
                 else "请帮我识别这张板书/作业照片并整理成待办事项。"
@@ -834,21 +884,43 @@ fun GlintScheduleNavHost(
                 navController.navigate("ai_assistant") { launchSingleTop = true }
             },
             onDismiss = {
-                quickPhotoPath?.let { TaskPhotoStore.deletePhoto(context, it) }
+                deleteTempPhotoIfNotOriginal(quickPhotoPath)
                 quickPhotoPath = null
+                editingTask = null
                 quickComposerVisible = false
             },
-            onSave = { cid, title, phase, recurring, path, remindNext, customMs ->
-                viewModel.addTask(
-                    courseId = cid,
-                    title = title,
-                    phase = phase,
-                    isRecurring = recurring,
-                    photoPath = path,
-                    remindBeforeNextClass = remindNext,
-                    customReminderAtMillis = customMs
-                )
+            onSave = { cid, title, phase, recurring, path, remindNext, customMs, targetDay ->
+                if (currentEditing != null) {
+                    val oldPath = currentEditing.photoPath
+                    if (!oldPath.isNullOrBlank() && oldPath != path) {
+                        TaskPhotoStore.deletePhoto(context, oldPath)
+                    }
+                    viewModel.updateTask(
+                        currentEditing.copy(
+                            courseId = cid,
+                            title = title,
+                            triggerPhase = phase.name,
+                            isRecurring = recurring,
+                            photoPath = path,
+                            remindBeforeNextClass = remindNext,
+                            customReminderAtMillis = customMs,
+                            targetDateEpochDay = targetDay
+                        )
+                    )
+                } else {
+                    viewModel.addTask(
+                        courseId = cid,
+                        title = title,
+                        phase = phase,
+                        isRecurring = recurring,
+                        photoPath = path,
+                        remindBeforeNextClass = remindNext,
+                        customReminderAtMillis = customMs,
+                        targetDateEpochDay = targetDay
+                    )
+                }
                 quickPhotoPath = null
+                editingTask = null
                 quickComposerVisible = false
             }
         )

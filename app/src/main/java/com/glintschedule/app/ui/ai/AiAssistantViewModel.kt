@@ -43,19 +43,20 @@ import java.io.File
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicLong
 
-/** One-shot handoff carrier for jumping from a homework photo into AI Assistant with photo attached. */
+/** One-shot handoff carrier for jumping from a homework task/photo into AI Assistant. */
 object AiPhotoHandoff {
     @Volatile var photoPath: String? = null
     @Volatile var suggestedPrompt: String? = null
 
-    fun offer(path: String, prompt: String) {
+    fun offer(path: String?, prompt: String) {
         photoPath = path
         suggestedPrompt = prompt
     }
 
-    fun consume(): Pair<String, String>? {
-        val p = photoPath ?: return null
+    fun consume(): Pair<String?, String>? {
+        val p = photoPath
         val prompt = suggestedPrompt.orEmpty()
+        if (p.isNullOrBlank() && prompt.isBlank()) return null
         photoPath = null
         suggestedPrompt = null
         return p to prompt

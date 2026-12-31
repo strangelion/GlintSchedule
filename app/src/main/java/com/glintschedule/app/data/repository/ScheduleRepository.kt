@@ -165,8 +165,8 @@ class ScheduleRepository(
     suspend fun getActiveTasksForPhase(courseId: Long, phase: String): List<CourseTaskEntity> =
         db.courseTaskDao().getActiveTasksForPhase(courseId, phase)
 
-    suspend fun getPendingTasksForPreClass(courseId: Long): List<CourseTaskEntity> =
-        db.courseTaskDao().getPendingTasksForPreClass(courseId)
+    suspend fun getPendingTasksForPreClass(courseId: Long, onEpochDay: Long): List<CourseTaskEntity> =
+        db.courseTaskDao().getPendingTasksForPreClass(courseId, onEpochDay)
 
     suspend fun getPendingCustomReminderTasks(nowMillis: Long): List<CourseTaskEntity> =
         db.courseTaskDao().getPendingCustomReminderTasks(nowMillis)

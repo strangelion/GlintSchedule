@@ -259,7 +259,8 @@ class MainViewModel(val container: AppContainer) : ViewModel() {
         isRecurring: Boolean,
         photoPath: String? = null,
         remindBeforeNextClass: Boolean = true,
-        customReminderAtMillis: Long? = null
+        customReminderAtMillis: Long? = null,
+        targetDateEpochDay: Long? = null
     ) {
         if (title.isBlank()) return
         viewModelScope.launch {
@@ -269,7 +270,7 @@ class MainViewModel(val container: AppContainer) : ViewModel() {
                     title = title.trim(),
                     triggerPhase = phase.name,
                     isRecurring = isRecurring,
-                    targetDateEpochDay = LocalDate.now().toEpochDay(),
+                    targetDateEpochDay = targetDateEpochDay,
                     photoPath = photoPath,
                     remindBeforeNextClass = remindBeforeNextClass,
                     customReminderAtMillis = customReminderAtMillis
@@ -281,6 +282,14 @@ class MainViewModel(val container: AppContainer) : ViewModel() {
                 else -> "已添加待办"
             }
             emitMessage(msg)
+        }
+    }
+
+    fun updateTask(task: CourseTaskEntity) {
+        if (task.title.isBlank()) return
+        viewModelScope.launch {
+            repo.updateTask(task)
+            emitMessage("已更新待办与提醒")
         }
     }
 

@@ -259,4 +259,73 @@ class ScheduleCalculatorTest {
         assertEquals(5, inst.session.startSection)
         assertEquals(7, inst.session.endSection)
     }
+
+    @Test
+    fun findUpcomingCourseOccurrencesHandlesMultiSessionWeek() {
+        val multiMath = CourseWithSessions(
+            course = CourseEntity(id = 40, name = "高等数学", location = "教一-101"),
+            sessions = listOf(
+                CourseSessionEntity(id = 401, courseId = 40, dayOfWeek = 1, startSection = 1, endSection = 2, weeksMask = WeekMaskUtils.fromRange(1, 16)),
+                CourseSessionEntity(id = 402, courseId = 40, dayOfWeek = 3, startSection = 1, endSection = 2, weeksMask = WeekMaskUtils.fromRange(1, 16)),
+                CourseSessionEntity(id = 403, courseId = 40, dayOfWeek = 5, startSection = 5, endSection = 6, weeksMask = WeekMaskUtils.fromRange(1, 16))
+            )
+        )
+        val midMonday = LocalDateTime.of(monday, java.time.LocalTime.of(10, 0))
+        val occs = ScheduleCalculator.findUpcomingCourseOccurrences(
+            courseId = 40,
+            after = midMonday,
+            config = semester,
+            coursesWithSessions = listOf(multiMath),
+            sectionTimes = times,
+            limit = 3
+        )
+        assertEquals(3, occs.size)
+        assertEquals(monday.plusDays(2), occs[0].instance.date) // Wed
+        assertEquals(monday.plusDays(4), occs[1].instance.date) // Fri
+        assertEquals(monday.plusDays(7), occs[2].instance.date) // Next Mon
+        assertEquals(occs[0].instance.startDateTime.minusMinutes(15), occs[0].reminderDateTime)
+        assertEquals(occs[1].instance.startDateTime.minusMinutes(15), occs[1].reminderDateTime)
+    }
+
+    @Test
+    fun findUpcomingCourseOccurrencesSkipsHoliday() {
+        val multiMath = CourseWithSessions(
+            course = CourseEntity(id = 41, name = "线代", location = "教二-202"),
+            sessions = listOf(
+                CourseSessionEntity(id = 411, courseId = 41, dayOfWeek = 1, startSection = 1, endSection = 2, weeksMask = WeekMaskUtils.fromRange(1, 16)),
+                CourseSessionEntity(id = 412, courseId = 41, dayOfWeek = 3, startSection = 1, endSection = 2, weeksMask = WeekMaskUtils.fromRange(1, 16)),
+                CourseSessionEntity(id = 413, courseId = 41, dayOfWeek = 5, startSection = 1, endSection = 2, weeksMask = WeekMaskUtils.fromRange(1, 16))
+            )
+        )
+        val wedHoliday = listOf(
+            DaySwapEntity(dateEpochDay = monday.plusDays(2).toEpochDay(), mode = DaySwapMode.HOLIDAY.name, label = "放假")
+        )
+        val occs = ScheduleCalculator.findUpcomingCourseOccurrences(
+            courseId = 41,
+            after = LocalDateTime.of(monday, java.time.LocalTime.of(12, 0)),
+            config = semester,
+            coursesWithSessions = listOf(multiMath),
+            sectionTimes = times,
+            daySwaps = wedHoliday,
+            limit = 2
+        )
+        assertEquals(2, occs.size)
+        assertEquals(monday.plusDays(4), occs[0].instance.date) // Fri (Wed skipped)
+        assertEquals(monday.plusDays(7), occs[1].instance.date) // Next Mon
+    }
+
+    @Test
+    fun findUpcomingCourseOccurrencesUsesCourseOverrideLeadMinutes() {
+        val occs = ScheduleCalculator.findUpcomingCourseOccurrences(
+            courseId = 2, // physics has overrideAutomation = true, preClassLeadMinutes = 30
+            after = LocalDateTime.of(monday, java.time.LocalTime.of(7, 0)),
+            config = semester,
+            coursesWithSessions = listOf(math, physics),
+            sectionTimes = times,
+            limit = 1
+        )
+        assertEquals(1, occs.size)
+        assertEquals(30, occs[0].instance.effectiveLeadMinutes)
+        assertEquals(occs[0].instance.startDateTime.minusMinutes(30), occs[0].reminderDateTime)
+    }
 }

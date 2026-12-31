@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -23,6 +24,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -65,7 +68,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.glintschedule.app.data.db.CourseExceptionEntity
+import com.glintschedule.app.data.db.CourseTaskEntity
 import com.glintschedule.app.data.db.CourseWithSessions
+import com.glintschedule.app.data.db.DaySwapEntity
+import com.glintschedule.app.data.db.SectionTimeEntity
+import com.glintschedule.app.data.db.SemesterConfigEntity
+import com.glintschedule.app.engine.ScheduleCalculator
+import com.glintschedule.app.engine.UpcomingClassOccurrence
 import com.glintschedule.app.model.TaskTriggerPhase
 import com.glintschedule.app.ui.theme.GlintIcons
 import com.glintschedule.app.ui.theme.GlintInlineDateTimeRow
@@ -76,6 +86,7 @@ import com.glintschedule.app.ui.theme.PureSelectablePill
 import com.glintschedule.app.util.TaskPhotoStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
@@ -186,20 +197,54 @@ fun TaskPhotoViewerDialog(
     }
 }
 
+private fun weekdayCn(dayOfWeek: Int): String = when (dayOfWeek) {
+    1 -> "周一"
+    2 -> "周二"
+    3 -> "周三"
+    4 -> "周四"
+    5 -> "周五"
+    6 -> "周六"
+    7 -> "周日"
+    else -> ""
+}
+
+private fun formatOccurrenceShort(occ: UpcomingClassOccurrence): String {
+    val dt = occ.reminderDateTime
+    val hm = dt.format(DateTimeFormatter.ofPattern("HH:mm"))
+    return "${weekdayCn(dt.dayOfWeek.value)} $hm"
+}
+
+private fun formatOccurrenceFull(occ: UpcomingClassOccurrence): String {
+    val dt = occ.reminderDateTime
+    val dateStr = dt.format(DateTimeFormatter.ofPattern("MM/dd"))
+    val hm = dt.format(DateTimeFormatter.ofPattern("HH:mm"))
+    val s = occ.instance.session.startSection
+    val e = occ.instance.session.endSection
+    val secText = if (s == e) "第${s}节" else "第${s}-${e}节"
+    val lead = occ.instance.effectiveLeadMinutes
+    return "将在 $dateStr ${weekdayCn(dt.dayOfWeek.value)} $hm 提醒（提前${lead}分钟 · $secText）"
+}
+
 /**
  * Thumb-friendly quick homework/photo composer sheet with:
  * - Instant camera / gallery attachment
- * - Next-class pre-reminder toggle
+ * - Exact multi-session-per-week next-class pre-reminder preview & session picker
  * - Custom timed reminder (inline swipeable calendar + circular time wheel)
  * - 1-tap AI photo analysis handoff
+ * - Full edit support when [editingTask] is supplied
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun QuickHomeworkComposerSheet(
     courses: List<CourseWithSessions>,
+    semesterConfig: SemesterConfigEntity,
+    sectionTimes: List<SectionTimeEntity>,
+    exceptions: List<CourseExceptionEntity>,
+    daySwaps: List<DaySwapEntity>,
     initialCourseId: Long?,
     initialCourseBadge: String?,
     photoPath: String?,
+    editingTask: CourseTaskEntity? = null,
     onCapturePhoto: () -> Unit,
     onPickGalleryPhoto: () -> Unit,
     onRemovePhoto: () -> Unit,
@@ -212,7 +257,8 @@ fun QuickHomeworkComposerSheet(
         isRecurring: Boolean,
         photoPath: String?,
         remindBeforeNextClass: Boolean,
-        customReminderAtMillis: Long?
+        customReminderAtMillis: Long?,
+        targetDateEpochDay: Long?
     ) -> Unit
 ) {
     val colors = LocalPureColors.current
@@ -229,24 +275,43 @@ fun QuickHomeworkComposerSheet(
         }
     }
 
-    var title by remember { mutableStateOf("") }
-    var phase by remember { mutableStateOf(TaskTriggerPhase.POST_CLASS) }
-    var selectedCourseId by remember(initialCourseId) { mutableStateOf(initialCourseId) }
-    var isRecurring by remember { mutableStateOf(false) }
-    var remindBeforeNext by remember(initialCourseId) { mutableStateOf(true) }
+    val isEditing = editingTask != null
+    val initialPhase = remember(editingTask) {
+        editingTask?.let { runCatching { TaskTriggerPhase.valueOf(it.triggerPhase) }.getOrNull() }
+            ?: TaskTriggerPhase.POST_CLASS
+    }
+    var title by remember(editingTask?.id) { mutableStateOf(editingTask?.title.orEmpty()) }
+    var phase by remember(editingTask?.id) { mutableStateOf(initialPhase) }
+    var selectedCourseId by remember(editingTask?.id, initialCourseId) {
+        mutableStateOf(if (editingTask != null) editingTask.courseId else initialCourseId)
+    }
+    var isRecurring by remember(editingTask?.id) { mutableStateOf(editingTask?.isRecurring ?: false) }
+    var remindBeforeNext by remember(editingTask?.id, initialCourseId) {
+        mutableStateOf(editingTask?.remindBeforeNextClass ?: true)
+    }
+    var selectedTargetEpochDay by remember(editingTask?.id) {
+        mutableStateOf(editingTask?.targetDateEpochDay)
+    }
 
     val now = remember { LocalDateTime.now() }
-    val defaultReminder = remember {
-        if (now.toLocalTime().isBefore(LocalTime.of(19, 30))) {
+    val zone = remember { ZoneId.systemDefault() }
+    val defaultReminder = remember(editingTask?.id) {
+        val existingMs = editingTask?.customReminderAtMillis
+        if (existingMs != null) {
+            val dt = Instant.ofEpochMilli(existingMs).atZone(zone).toLocalDateTime()
+            dt.toLocalDate() to dt.toLocalTime()
+        } else if (now.toLocalTime().isBefore(LocalTime.of(19, 30))) {
             now.toLocalDate() to LocalTime.of(20, 0)
         } else {
             now.toLocalDate().plusDays(1) to LocalTime.of(8, 0)
         }
     }
-    var enableCustomReminder by remember { mutableStateOf(false) }
-    var reminderDate by remember { mutableStateOf(defaultReminder.first) }
-    var reminderHour by remember { mutableIntStateOf(defaultReminder.second.hour) }
-    var reminderMinute by remember { mutableIntStateOf(defaultReminder.second.minute) }
+    var enableCustomReminder by remember(editingTask?.id) {
+        mutableStateOf(editingTask?.customReminderAtMillis != null)
+    }
+    var reminderDate by remember(editingTask?.id) { mutableStateOf(defaultReminder.first) }
+    var reminderHour by remember(editingTask?.id) { mutableIntStateOf(defaultReminder.second.hour) }
+    var reminderMinute by remember(editingTask?.id) { mutableIntStateOf(defaultReminder.second.minute) }
     var expandedSlot by remember { mutableStateOf<String?>("time") }
     var viewingPhoto by remember { mutableStateOf(false) }
 
@@ -256,6 +321,37 @@ fun QuickHomeworkComposerSheet(
                 TaskPhotoStore.decodeThumbnail(photoPath, 420)?.asImageBitmap()
             }
         } else null
+    }
+
+    val sortedCourses = remember(courses, selectedCourseId) {
+        if (selectedCourseId == null) courses
+        else {
+            val picked = courses.filter { it.course.id == selectedCourseId }
+            val rest = courses.filter { it.course.id != selectedCourseId }
+            picked + rest
+        }
+    }
+
+    val upcomingOccurrences = remember(selectedCourseId, semesterConfig, courses, sectionTimes, exceptions, daySwaps) {
+        val cid = selectedCourseId ?: return@remember emptyList()
+        ScheduleCalculator.findUpcomingCourseOccurrences(
+            courseId = cid,
+            after = now,
+            config = semesterConfig,
+            coursesWithSessions = courses,
+            sectionTimes = sectionTimes,
+            exceptions = exceptions,
+            daySwaps = daySwaps,
+            maxDays = 45,
+            limit = 4
+        )
+    }
+
+    val activePreviewOccurrence = remember(upcomingOccurrences, selectedTargetEpochDay) {
+        val target = selectedTargetEpochDay
+        if (target == null) upcomingOccurrences.firstOrNull()
+        else upcomingOccurrences.firstOrNull { it.instance.date.toEpochDay() >= target }
+            ?: upcomingOccurrences.firstOrNull()
     }
 
     val selectedCourseName = courses.firstOrNull { it.course.id == selectedCourseId }?.course?.name.orEmpty()
@@ -269,18 +365,21 @@ fun QuickHomeworkComposerSheet(
         }
         val customMs = if (enableCustomReminder) {
             LocalDateTime.of(reminderDate, LocalTime.of(reminderHour, reminderMinute))
-                .atZone(ZoneId.systemDefault())
+                .atZone(zone)
                 .toInstant()
                 .toEpochMilli()
         } else null
+        val effectiveRemindNext = selectedCourseId != null && remindBeforeNext
+        val effectiveTargetDay = if (effectiveRemindNext) selectedTargetEpochDay else null
         onSave(
             selectedCourseId,
             finalTitle,
             phase,
             isRecurring,
             photoPath,
-            selectedCourseId != null && remindBeforeNext,
-            customMs
+            effectiveRemindNext,
+            customMs,
+            effectiveTargetDay
         )
     }
 
@@ -301,7 +400,7 @@ fun QuickHomeworkComposerSheet(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
-                text = "速记作业 / 拍板书",
+                text = if (isEditing) "编辑作业 / 提醒" else "速记作业 / 拍板书",
                 fontSize = 17.sp,
                 fontWeight = FontWeight.Bold,
                 color = colors.textPrimary,
@@ -415,18 +514,34 @@ fun QuickHomeworkComposerSheet(
                 }
             }
 
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                PureSelectablePill(label = "通用", selected = selectedCourseId == null, onClick = { selectedCourseId = null })
-                courses.take(10).forEach { cws ->
+            LazyRow(
+                modifier = Modifier.fillMaxWidth(),
+                contentPadding = PaddingValues(horizontal = 0.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                item(key = "course_generic") {
+                    PureSelectablePill(
+                        label = "通用",
+                        selected = selectedCourseId == null,
+                        onClick = {
+                            if (selectedCourseId != null) selectedTargetEpochDay = null
+                            selectedCourseId = null
+                        }
+                    )
+                }
+                items(sortedCourses, key = { it.course.id }) { cws ->
                     PureSelectablePill(
                         label = cws.course.name,
                         selected = selectedCourseId == cws.course.id,
-                        onClick = { selectedCourseId = cws.course.id }
+                        onClick = {
+                            if (selectedCourseId != cws.course.id) selectedTargetEpochDay = null
+                            selectedCourseId = cws.course.id
+                        }
                     )
                 }
             }
 
-            // Reminders card (next-class + timed custom reminder)
+            // Reminders card (next-class + session picker + timed custom reminder)
             PureCard(cornerRadius = 16.dp) {
                 Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(
@@ -435,13 +550,64 @@ fun QuickHomeworkComposerSheet(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text("下节该课前自动提醒", fontSize = 13.5.sp, fontWeight = FontWeight.Medium, color = colors.textPrimary)
-                            Text("未完成时自动附带在该课的课前提醒中", fontSize = 11.sp, color = colors.textMuted)
+                            val subtitle = when {
+                                selectedCourseId == null -> "请先在上方选择一门具体课程"
+                                !remindBeforeNext -> "关闭后仅保留手动/定时提醒"
+                                activePreviewOccurrence != null -> formatOccurrenceFull(activePreviewOccurrence)
+                                else -> "未来 45 天内暂无排课"
+                            }
+                            Text(
+                                text = subtitle,
+                                fontSize = 11.sp,
+                                color = if (selectedCourseId != null && remindBeforeNext && activePreviewOccurrence != null) {
+                                    colors.accent
+                                } else colors.textMuted
+                            )
                         }
                         Switch(
                             checked = selectedCourseId != null && remindBeforeNext,
                             enabled = selectedCourseId != null,
                             onCheckedChange = { remindBeforeNext = it }
                         )
+                    }
+                    AnimatedVisibility(
+                        visible = selectedCourseId != null && remindBeforeNext && upcomingOccurrences.size > 1,
+                        enter = expandVertically() + fadeIn(),
+                        exit = shrinkVertically() + fadeOut()
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Text(
+                                text = "这门课近期有多节课，可指定在哪节前提醒：",
+                                fontSize = 11.sp,
+                                color = colors.textSecondary
+                            )
+                            LazyRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                item(key = "occ_auto") {
+                                    PureSelectablePill(
+                                        label = "自动下节 (${formatOccurrenceShort(upcomingOccurrences.first())})",
+                                        selected = selectedTargetEpochDay == null,
+                                        onClick = { selectedTargetEpochDay = null }
+                                    )
+                                }
+                                items(
+                                    upcomingOccurrences,
+                                    key = { it.instance.instanceKey }
+                                ) { occ ->
+                                    val epoch = occ.instance.date.toEpochDay()
+                                    val s = occ.instance.session.startSection
+                                    val e = occ.instance.session.endSection
+                                    val sec = if (s == e) "第${s}节" else "第${s}-${e}节"
+                                    PureSelectablePill(
+                                        label = "${formatOccurrenceShort(occ)} · $sec",
+                                        selected = selectedTargetEpochDay == epoch,
+                                        onClick = { selectedTargetEpochDay = epoch }
+                                    )
+                                }
+                            }
+                        }
                     }
                     HorizontalDivider(thickness = 0.6.dp, color = colors.border.copy(alpha = 0.55f))
                     Row(
@@ -503,7 +669,7 @@ fun QuickHomeworkComposerSheet(
                 ) {
                     Icon(GlintIcons.Check, null, modifier = Modifier.size(17.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("保存作业", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    Text(if (isEditing) "保存修改" else "保存作业", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
         }

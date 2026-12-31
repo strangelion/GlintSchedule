@@ -107,7 +107,9 @@ fun AiAssistantScreen(
 
     LaunchedEffect(Unit) {
         com.glintschedule.app.ui.ai.AiPhotoHandoff.consume()?.let { (path, prompt) ->
-            vm.attachLocalPhotoFile(path)
+            if (!path.isNullOrBlank()) {
+                vm.attachLocalPhotoFile(path)
+            }
             if (prompt.isNotBlank() && inputText.isBlank()) {
                 inputText = prompt
             }

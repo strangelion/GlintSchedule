@@ -78,7 +78,7 @@ class AutomationExecutor(
         }
 
         val checklist = if (config.showChecklist && instance.course.id > 0L) {
-            repository.getPendingTasksForPreClass(instance.course.id)
+            repository.getPendingTasksForPreClass(instance.course.id, instance.date.toEpochDay())
                 .map { it.title }
         } else emptyList()
 

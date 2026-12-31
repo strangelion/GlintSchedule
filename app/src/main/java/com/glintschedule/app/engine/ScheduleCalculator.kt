@@ -46,6 +46,11 @@ data class ResolvedClassInstance(
         }
 }
 
+data class UpcomingClassOccurrence(
+    val instance: ResolvedClassInstance,
+    val reminderDateTime: LocalDateTime
+)
+
 data class ConflictInfo(
     val existingCourseName: String,
     val dayOfWeek: Int,
@@ -455,6 +460,34 @@ object ScheduleCalculator {
         )
 
         return events.sortedBy { it.triggerAtMillis }.take(maxEvents)
+    }
+
+    fun findUpcomingCourseOccurrences(
+        courseId: Long,
+        after: LocalDateTime,
+        config: SemesterConfigEntity,
+        coursesWithSessions: List<CourseWithSessions>,
+        sectionTimes: List<SectionTimeEntity>,
+        exceptions: List<CourseExceptionEntity> = emptyList(),
+        daySwaps: List<DaySwapEntity> = emptyList(),
+        maxDays: Int = 45,
+        limit: Int = 4
+    ): List<UpcomingClassOccurrence> {
+        if (courseId <= 0L || limit <= 0) return emptyList()
+        val result = mutableListOf<UpcomingClassOccurrence>()
+        val startDate = after.toLocalDate()
+        for (dayOffset in 0..maxDays) {
+            val date = startDate.plusDays(dayOffset.toLong())
+            val classes = getClassesForDate(date, config, coursesWithSessions, sectionTimes, exceptions, daySwaps)
+            for (inst in classes) {
+                if (inst.course.id != courseId) continue
+                if (!inst.startDateTime.isAfter(after)) continue
+                val reminderTime = inst.startDateTime.minusMinutes(inst.effectiveLeadMinutes.toLong())
+                result.add(UpcomingClassOccurrence(instance = inst, reminderDateTime = reminderTime))
+                if (result.size >= limit) return result
+            }
+        }
+        return result
     }
 
     internal fun inferSectionsForMinutes(

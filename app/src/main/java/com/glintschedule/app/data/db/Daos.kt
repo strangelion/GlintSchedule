@@ -132,10 +132,11 @@ interface CourseTaskDao {
             (triggerPhase = 'PRE_CLASS' AND (courseId = :courseId OR courseId IS NULL))
             OR (remindBeforeNextClass = 1 AND courseId = :courseId)
           )
+          AND (targetDateEpochDay IS NULL OR targetDateEpochDay <= :onEpochDay)
         ORDER BY createdAtMillis DESC
         """
     )
-    suspend fun getPendingTasksForPreClass(courseId: Long): List<CourseTaskEntity>
+    suspend fun getPendingTasksForPreClass(courseId: Long, onEpochDay: Long): List<CourseTaskEntity>
 
     @Query(
         """

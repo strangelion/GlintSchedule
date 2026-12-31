@@ -271,9 +271,13 @@ half4 main(float2 fragCoord) {
     float2 gCoord = clamp(baseCoord, minC, maxC);
     float2 bCoord = clamp(baseCoord + n * dispPx, minC, maxC);
 
-    half r = content.eval(rCoord).r;
-    half g = content.eval(gCoord).g;
-    half b = content.eval(bCoord).b;
+    half3 fallbackBg = isDark > 0.5 ? half3(0.06, 0.08, 0.12) : half3(0.955, 0.972, 0.996);
+    half4 sr = content.eval(rCoord);
+    half4 sg = content.eval(gCoord);
+    half4 sb = content.eval(bCoord);
+    half r = sr.r + fallbackBg.r * (1.0 - sr.a);
+    half g = sg.g + fallbackBg.g * (1.0 - sg.a);
+    half b = sb.b + fallbackBg.b * (1.0 - sb.a);
     half3 refracted = half3(r, g, b);
 
     half3 tintColor = isDark > 0.5 ? half3(0.08, 0.11, 0.16) : half3(0.985, 0.992, 1.0);
@@ -337,9 +341,13 @@ half4 main(float2 fragCoord) {
     float2 gCoord = clamp(sampleBase, minC, maxC);
     float2 bCoord = clamp(sampleBase + n * dispPx, minC, maxC);
 
-    half r = content.eval(rCoord).r;
-    half g = content.eval(gCoord).g;
-    half b = content.eval(bCoord).b;
+    half3 fallbackBg = isDark > 0.5 ? half3(0.06, 0.08, 0.12) : half3(0.955, 0.972, 0.996);
+    half4 sr = content.eval(rCoord);
+    half4 sg = content.eval(gCoord);
+    half4 sb = content.eval(bCoord);
+    half r = sr.r + fallbackBg.r * (1.0 - sr.a);
+    half g = sg.g + fallbackBg.g * (1.0 - sg.a);
+    half b = sb.b + fallbackBg.b * (1.0 - sb.a);
     half3 refracted = half3(r, g, b);
 
     half3 glassTint = isDark > 0.5 ? half3(0.88, 0.94, 1.0) : half3(1.0, 1.0, 1.0);
