@@ -85,54 +85,57 @@ fun PureGlassBackdrop(
             .background(colors.canvas)
     ) {
         if (alphaScale > 0f) {
-            val blurMod = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Modifier.blur(64.dp) else Modifier
-            Box(modifier = Modifier.fillMaxSize().then(blurMod)) {
-                Box(
-                    modifier = Modifier
-                        .size(260.dp)
-                        .offset(x = (-60).dp, y = (-40).dp)
-                        .clip(CircleShape)
-                        .background(
-                            Brush.radialGradient(
-                                listOf(
-                                    Color(0xFF3B82F6).copy(alpha = ((if (colors.isDark) 0.22f else 0.16f) * alphaScale).coerceAtMost(0.45f)),
-                                    Color.Transparent
-                                )
-                            )
+            val orb1Color = Color(0xFF3B82F6)
+            val orb1Alpha = ((if (colors.isDark) 0.22f else 0.16f) * alphaScale).coerceAtMost(0.45f)
+            val orb2Color = if (effect == WindowEffectMode.MICA_ALT) Color(0xFFA855F7) else Color(0xFF06B6D4)
+            val orb2Alpha = ((if (colors.isDark) 0.18f else 0.14f) * alphaScale).coerceAtMost(0.42f)
+            val orb3Color = Color(0xFF8B5CF6)
+            val orb3Alpha = ((if (colors.isDark) 0.18f else 0.11f) * alphaScale).coerceAtMost(0.40f)
+
+            Box(
+                modifier = Modifier
+                    .size(340.dp)
+                    .offset(x = (-90).dp, y = (-70).dp)
+                    .clip(CircleShape)
+                    .background(
+                        Brush.radialGradient(
+                            0f to orb1Color.copy(alpha = orb1Alpha),
+                            0.35f to orb1Color.copy(alpha = orb1Alpha * 0.55f),
+                            0.7f to orb1Color.copy(alpha = orb1Alpha * 0.16f),
+                            1f to Color.Transparent
                         )
-                )
-                Box(
-                    modifier = Modifier
-                        .size(280.dp)
-                        .align(Alignment.TopEnd)
-                        .offset(x = 90.dp, y = 120.dp)
-                        .clip(CircleShape)
-                        .background(
-                            Brush.radialGradient(
-                                listOf(
-                                    (if (effect == WindowEffectMode.MICA_ALT) Color(0xFFA855F7) else Color(0xFF06B6D4))
-                                        .copy(alpha = ((if (colors.isDark) 0.18f else 0.14f) * alphaScale).coerceAtMost(0.42f)),
-                                    Color.Transparent
-                                )
-                            )
+                    )
+            )
+            Box(
+                modifier = Modifier
+                    .size(360.dp)
+                    .align(Alignment.TopEnd)
+                    .offset(x = 120.dp, y = 90.dp)
+                    .clip(CircleShape)
+                    .background(
+                        Brush.radialGradient(
+                            0f to orb2Color.copy(alpha = orb2Alpha),
+                            0.35f to orb2Color.copy(alpha = orb2Alpha * 0.55f),
+                            0.7f to orb2Color.copy(alpha = orb2Alpha * 0.16f),
+                            1f to Color.Transparent
                         )
-                )
-                Box(
-                    modifier = Modifier
-                        .size(280.dp)
-                        .align(Alignment.BottomStart)
-                        .offset(x = (-40).dp, y = 80.dp)
-                        .clip(CircleShape)
-                        .background(
-                            Brush.radialGradient(
-                                listOf(
-                                    Color(0xFF8B5CF6).copy(alpha = ((if (colors.isDark) 0.18f else 0.11f) * alphaScale).coerceAtMost(0.40f)),
-                                    Color.Transparent
-                                )
-                            )
+                    )
+            )
+            Box(
+                modifier = Modifier
+                    .size(360.dp)
+                    .align(Alignment.BottomStart)
+                    .offset(x = (-70).dp, y = 110.dp)
+                    .clip(CircleShape)
+                    .background(
+                        Brush.radialGradient(
+                            0f to orb3Color.copy(alpha = orb3Alpha),
+                            0.35f to orb3Color.copy(alpha = orb3Alpha * 0.55f),
+                            0.7f to orb3Color.copy(alpha = orb3Alpha * 0.16f),
+                            1f to Color.Transparent
                         )
-                )
-            }
+                    )
+            )
         }
     }
 }

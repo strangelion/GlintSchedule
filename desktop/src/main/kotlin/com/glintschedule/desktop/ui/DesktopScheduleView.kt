@@ -12,7 +12,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -44,6 +45,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.isShiftPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -295,57 +297,97 @@ fun DesktopScheduleView(
                                     swap?.mode == "USE_WEEKDAY" -> swap.sourceDayOfWeek ?: d
                                     else -> d
                                 }
-                                val daySessions = if (effectiveDay < 0) emptyList() else snapshot.courses.flatMap { course ->
-                                    if (course.isUnscheduled) emptyList()
-                                    else course.sessions
-                                        .filter { it.dayOfWeek == effectiveDay && SyncWeekMask.isActiveInWeek(it.weeksMask, viewWeek) }
-                                        .map { course to it }
+                                val daySessions = remember(snapshot.courses, effectiveDay, viewWeek) {
+                                    if (effectiveDay < 0) emptyList() else snapshot.courses.flatMap { course ->
+                                        if (course.isUnscheduled) emptyList()
+                                        else course.sessions
+                                            .filter { it.dayOfWeek == effectiveDay && SyncWeekMask.isActiveInWeek(it.weeksMask, viewWeek) }
+                                            .map { course to it }
+                                    }
                                 }
 
                                 Box(modifier = Modifier.weight(1f).height(totalGridHeight)) {
-                                    // Background empty-slot grid supporting long-press drag across sections (e.g. 2-6 节)
+                                    // Background empty-slot grid with anchor locked at down.position.y (t = 0ms)
                                     Column(
                                         modifier = Modifier
                                             .fillMaxSize()
-                                            .pointerInput(d, maxSection, rowHeightPx) {
-                                                var anchorSec = 1
-                                                var dragMoved = false
-                                                detectDragGesturesAfterLongPress(
-                                                    onDragStart = { offset ->
-                                                        anchorSec = (offset.y / rowHeightPx).toInt().coerceIn(0, maxSection - 1) + 1
-                                                        dragMoved = false
-                                                        dragRange = Triple(d, anchorSec, anchorSec)
-                                                    },
-                                                    onDrag = { change, dragAmount ->
-                                                        change.consume()
-                                                        val cur = (change.position.y / rowHeightPx).toInt().coerceIn(0, maxSection - 1) + 1
-                                                        if (cur != anchorSec || kotlin.math.abs(dragAmount.y) > 4f) {
-                                                            dragMoved = true
-                                                        }
-                                                        dragRange = Triple(d, anchorSec, cur)
-                                                    },
-                                                    onDragEnd = {
-                                                        val sel = dragRange
-                                                        dragRange = null
-                                                        if (sel != null) {
-                                                            if (dragMoved || sel.second != sel.third) {
-                                                                val s = minOf(sel.second, sel.third)
-                                                                val e = maxOf(sel.second, sel.third)
-                                                                selectedCourse = null
-                                                                formDay = d.toString()
-                                                                formStartSec = s.toString()
-                                                                formEndSec = e.toString()
-                                                                runCatching { nameFocus.requestFocus() }
-                                                                onNotify("已选定 ${SyncWeekMask.weekdayLabel(d)} 第${s}-${e}节，输入课程名即可添加")
-                                                            } else {
-                                                                menuCellKey = "$d-${sel.second}"
+                                            .pointerInput(d, maxSection) {
+                                                awaitEachGesture {
+                                                    val down = awaitFirstDown(requireUnconsumed = false)
+                                                    val cellH = (size.height.toFloat() / maxSection.coerceAtLeast(1)).coerceAtLeast(1f)
+                                                    fun secAt(y: Float): Int =
+                                                        kotlin.math.floor(y / cellH).toInt().coerceIn(0, maxSection - 1) + 1
+
+                                                    val anchorSec = secAt(down.position.y)
+                                                    if (currentEvent.buttons.isSecondaryPressed) {
+                                                        down.consume()
+                                                        menuCellKey = "$d-$anchorSec"
+                                                        return@awaitEachGesture
+                                                    }
+
+                                                    val slop = viewConfiguration.touchSlop
+                                                    var endedEarly = false
+                                                    var movedPastSlop = false
+                                                    withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                                                        while (true) {
+                                                            val ev = awaitPointerEvent()
+                                                            val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                                                            if (!ch.pressed) {
+                                                                endedEarly = true
+                                                                ch.consume()
+                                                                break
+                                                            }
+                                                            if ((ch.position - down.position).getDistance() > slop) {
+                                                                movedPastSlop = true
+                                                                break
                                                             }
                                                         }
-                                                    },
-                                                    onDragCancel = {
-                                                        dragRange = null
                                                     }
-                                                )
+
+                                                    if (endedEarly) {
+                                                        selectedCourse = null
+                                                        formDay = d.toString()
+                                                        formStartSec = anchorSec.toString()
+                                                        formEndSec = (anchorSec + 1).coerceAtMost(maxSection).toString()
+                                                        runCatching { nameFocus.requestFocus() }
+                                                        return@awaitEachGesture
+                                                    }
+                                                    if (movedPastSlop) {
+                                                        return@awaitEachGesture
+                                                    }
+
+                                                    // Long-press activated — anchor strictly remains anchorSec from t=0ms
+                                                    var curSec = anchorSec
+                                                    var dragMoved = false
+                                                    dragRange = Triple(d, anchorSec, anchorSec)
+                                                    while (true) {
+                                                        val ev = awaitPointerEvent()
+                                                        val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                                                        ch.consume()
+                                                        if (!ch.pressed) break
+                                                        val nextSec = secAt(ch.position.y)
+                                                        if (nextSec != anchorSec || kotlin.math.abs(ch.position.y - down.position.y) > 8f) {
+                                                            dragMoved = true
+                                                        }
+                                                        if (nextSec != curSec) {
+                                                            curSec = nextSec
+                                                            dragRange = Triple(d, anchorSec, curSec)
+                                                        }
+                                                    }
+                                                    dragRange = null
+                                                    if (dragMoved || curSec != anchorSec) {
+                                                        val s = minOf(anchorSec, curSec)
+                                                        val e = maxOf(anchorSec, curSec)
+                                                        selectedCourse = null
+                                                        formDay = d.toString()
+                                                        formStartSec = s.toString()
+                                                        formEndSec = e.toString()
+                                                        runCatching { nameFocus.requestFocus() }
+                                                        onNotify("已选定 ${SyncWeekMask.weekdayLabel(d)} 第${s}-${e}节，输入课程名即可添加")
+                                                    } else {
+                                                        menuCellKey = "$d-$anchorSec"
+                                                    }
+                                                }
                                             }
                                     ) {
                                         for (sec in 1..maxSection) {
@@ -365,16 +407,6 @@ fun DesktopScheduleView(
                                                         }
                                                     )
                                                     .border(0.35.dp, c.border.copy(alpha = 0.45f))
-                                                    .desktopContextTrigger(
-                                                        onClick = {
-                                                            selectedCourse = null
-                                                            formDay = d.toString()
-                                                            formStartSec = sec.toString()
-                                                            formEndSec = (sec + 1).coerceAtMost(maxSection).toString()
-                                                            runCatching { nameFocus.requestFocus() }
-                                                        },
-                                                        onContextMenu = { menuCellKey = cellKey }
-                                                    )
                                             ) {
                                                 DropdownMenu(
                                                     expanded = menuCellKey == cellKey,

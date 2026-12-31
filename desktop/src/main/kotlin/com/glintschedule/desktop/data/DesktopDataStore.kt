@@ -176,6 +176,9 @@ class DesktopDataStore(
     }
 
     fun saveSession(session: DesktopSessionState) {
-        atomicWrite(sessionFile, json.encodeToString(session))
+        val capped = if (session.messages.size > 80) {
+            session.copy(messages = session.messages.takeLast(80))
+        } else session
+        atomicWrite(sessionFile, json.encodeToString(capped))
     }
 }

@@ -49,17 +49,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.BugReport
-import androidx.compose.material.icons.rounded.CleaningServices
-import androidx.compose.material.icons.rounded.Code
-import androidx.compose.material.icons.rounded.DesktopWindows
-import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.Language
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Warning
+import com.glintschedule.app.ui.theme.GlintIcons
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
@@ -250,7 +240,7 @@ class PortalImportActivity : ComponentActivity() {
                                 onValueChange = { searchQuery = it },
                                 modifier = Modifier.fillMaxWidth(),
                                 singleLine = true,
-                                leadingIcon = { Icon(Icons.Rounded.Search, null) },
+                                leadingIcon = { Icon(GlintIcons.Search, null) },
                                 placeholder = { Text("搜学校/简称/拼音/省份（收录 ${allSchools.count { !it.isGeneric }} 所高校）") },
                                 shape = RoundedCornerShape(12.dp)
                             )
@@ -270,7 +260,7 @@ class PortalImportActivity : ComponentActivity() {
                                     modifier = Modifier.weight(1f),
                                     shape = RoundedCornerShape(11.dp)
                                 ) {
-                                    Icon(Icons.Rounded.Code, null, modifier = Modifier.size(16.dp))
+                                    Icon(GlintIcons.Code, null, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(4.dp))
                                     Text("小爱脚本导入", fontSize = 12.sp)
                                 }
@@ -279,7 +269,7 @@ class PortalImportActivity : ComponentActivity() {
                                     modifier = Modifier.weight(1f),
                                     shape = RoundedCornerShape(11.dp)
                                 ) {
-                                    Icon(Icons.Rounded.Language, null, modifier = Modifier.size(16.dp))
+                                    Icon(GlintIcons.Globe, null, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(4.dp))
                                     Text("订阅脚本源", fontSize = 12.sp)
                                 }
@@ -442,7 +432,7 @@ class PortalImportActivity : ComponentActivity() {
                                 },
                                 actions = {
                                     PureIconActionButton(
-                                        icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                                        icon = GlintIcons.Back,
                                         contentDescription = "网页后退",
                                         onClick = {
                                             val wv = webViewRef
@@ -451,7 +441,7 @@ class PortalImportActivity : ComponentActivity() {
                                         }
                                     )
                                     PureIconActionButton(
-                                        icon = Icons.Rounded.CleaningServices,
+                                        icon = GlintIcons.Sweep,
                                         contentDescription = "清除Cookie",
                                         onClick = {
                                             CookieManager.getInstance().removeAllCookies(null)
@@ -462,7 +452,7 @@ class PortalImportActivity : ComponentActivity() {
                                         }
                                     )
                                     PureIconActionButton(
-                                        icon = Icons.Rounded.DesktopWindows,
+                                        icon = GlintIcons.Desktop,
                                         contentDescription = "切换UA",
                                         tint = if (desktopMode) colors.accent else colors.textSecondary,
                                         onClick = {
@@ -477,7 +467,7 @@ class PortalImportActivity : ComponentActivity() {
                                         }
                                     )
                                     PureIconActionButton(
-                                        icon = Icons.Rounded.Refresh,
+                                        icon = GlintIcons.Refresh,
                                         contentDescription = "刷新",
                                         onClick = {
                                             pageErrorBanner = null
@@ -605,7 +595,7 @@ class PortalImportActivity : ComponentActivity() {
                                         .padding(10.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Icon(Icons.Rounded.Warning, null, tint = colors.danger, modifier = Modifier.size(18.dp))
+                                    Icon(GlintIcons.WarningTriangle, null, tint = colors.danger, modifier = Modifier.size(18.dp))
                                     Spacer(Modifier.width(8.dp))
                                     Text(err, color = colors.danger, fontSize = 11.5.sp, modifier = Modifier.weight(1f))
                                     TextButton(onClick = {
@@ -666,7 +656,7 @@ class PortalImportActivity : ComponentActivity() {
                                 .padding(16.dp)
                                 .height(46.dp)
                         ) {
-                            Icon(Icons.Rounded.Download, null, modifier = Modifier.size(18.dp))
+                            Icon(GlintIcons.Import, null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
                             Text("一键提取课表", fontWeight = FontWeight.SemiBold)
                         }
@@ -747,7 +737,7 @@ class PortalImportActivity : ComponentActivity() {
                         onDismissRequest = { showConsoleDialog = false },
                         title = {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Rounded.BugReport, null, modifier = Modifier.size(18.dp))
+                                Icon(GlintIcons.Bug, null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(6.dp))
                                 Text("页面诊断日志")
                             }

@@ -64,7 +64,8 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -952,8 +953,7 @@ private fun WeeklyTimetableGrid(
                 }
             }
 
-            // Day columns with side-by-side overlapping course layout + long-press drag-to-create
-            val rowHeightPx = with(density) { rowHeight.toPx() }.coerceAtLeast(1f)
+            // Day columns with side-by-side overlapping course layout + anchor-locked long-press drag-to-create
             days.forEach { day ->
                 val dayClasses = weekMap[day].orEmpty()
                 val placed = remember(dayClasses) { computeOverlapLanes(dayClasses) }
@@ -962,35 +962,59 @@ private fun WeeklyTimetableGrid(
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
-                            .pointerInput(day, maxSection, rowHeightPx) {
-                                detectDragGesturesAfterLongPress(
-                                    onDragStart = { offset ->
-                                        val anchor = (offset.y / rowHeightPx).toInt().coerceIn(0, maxSection - 1) + 1
-                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        dragRange = Triple(day, anchor, anchor)
-                                    },
-                                    onDrag = { change, _ ->
-                                        change.consume()
-                                        val cur = (change.position.y / rowHeightPx).toInt().coerceIn(0, maxSection - 1) + 1
-                                        val prev = dragRange
-                                        if (prev != null && prev.first == day && prev.third != cur) {
-                                            dragRange = Triple(day, prev.second, cur)
+                            .pointerInput(day, maxSection) {
+                                awaitEachGesture {
+                                    val down = awaitFirstDown(requireUnconsumed = false)
+                                    val cellH = (size.height.toFloat() / maxSection.coerceAtLeast(1)).coerceAtLeast(1f)
+                                    fun secAt(y: Float): Int =
+                                        kotlin.math.floor(y / cellH).toInt().coerceIn(0, maxSection - 1) + 1
+
+                                    val anchorSec = secAt(down.position.y)
+                                    val slop = viewConfiguration.touchSlop
+                                    var endedEarly = false
+                                    var movedPastSlop = false
+                                    withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                                        while (true) {
+                                            val ev = awaitPointerEvent()
+                                            val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                                            if (!ch.pressed) {
+                                                endedEarly = true
+                                                ch.consume()
+                                                break
+                                            }
+                                            if ((ch.position - down.position).getDistance() > slop) {
+                                                movedPastSlop = true
+                                                break
+                                            }
+                                        }
+                                    }
+
+                                    if (endedEarly) {
+                                        onEmptyCellClick(day, anchorSec, null)
+                                        return@awaitEachGesture
+                                    }
+                                    if (movedPastSlop) {
+                                        return@awaitEachGesture
+                                    }
+
+                                    var curSec = anchorSec
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    dragRange = Triple(day, anchorSec, anchorSec)
+                                    while (true) {
+                                        val ev = awaitPointerEvent()
+                                        val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                                        ch.consume()
+                                        if (!ch.pressed) break
+                                        val nextSec = secAt(ch.position.y)
+                                        if (nextSec != curSec) {
+                                            curSec = nextSec
+                                            dragRange = Triple(day, anchorSec, curSec)
                                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                         }
-                                    },
-                                    onDragEnd = {
-                                        val sel = dragRange
-                                        dragRange = null
-                                        if (sel != null && sel.first == day) {
-                                            val s = minOf(sel.second, sel.third)
-                                            val e = maxOf(sel.second, sel.third)
-                                            onEmptyCellClick(day, s, e)
-                                        }
-                                    },
-                                    onDragCancel = {
-                                        dragRange = null
                                     }
-                                )
+                                    dragRange = null
+                                    onEmptyCellClick(day, minOf(anchorSec, curSec), maxOf(anchorSec, curSec))
+                                }
                             }
                     ) {
                         for (sec in 1..maxSection) {
@@ -999,7 +1023,6 @@ private fun WeeklyTimetableGrid(
                                     .fillMaxWidth()
                                     .height(rowHeight)
                                     .border(0.3.dp, gridLineColor)
-                                    .clickable { onEmptyCellClick(day, sec, null) }
                             )
                         }
                     }

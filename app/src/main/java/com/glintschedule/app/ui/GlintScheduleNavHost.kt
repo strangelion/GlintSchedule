@@ -70,6 +70,7 @@ import androidx.navigation.navArgument
 import com.glintschedule.app.ShortcutLaunchRequest
 import com.glintschedule.app.data.prefs.MotionPreset
 import com.glintschedule.app.data.prefs.ThemePrefs
+import com.glintschedule.app.data.prefs.WindowEffectMode
 import com.glintschedule.app.engine.ScheduleCalculator
 import com.glintschedule.app.ui.ai.AiAssistantScreen
 import com.glintschedule.app.ui.ai.AiPhotoHandoff
@@ -384,6 +385,7 @@ fun GlintScheduleNavHost(
     val showBottomBar = bottomTabs.any { it.route == currentRoute }
 
     val liquidGlass by ThemePrefs.liquidGlass.collectAsStateWithLifecycle()
+    val windowEffect by ThemePrefs.windowEffect.collectAsStateWithLifecycle()
     val autoHideDock by ThemePrefs.autoHideDock.collectAsStateWithLifecycle()
     val motionPreset by ThemePrefs.motionPreset.collectAsStateWithLifecycle()
     val predictiveBack by ThemePrefs.predictiveBack.collectAsStateWithLifecycle()
@@ -443,12 +445,17 @@ fun GlintScheduleNavHost(
             LocalWindowLayoutInfo provides layoutInfo
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
-                // Record BOTH ambient backdrop AND NavHost content so Liquid Glass & Haze never sample transparent black
+                val recordBackdrop = windowEffect == WindowEffectMode.LIQUID_GLASS &&
+                    showBottomBar &&
+                    !useSideRail &&
+                    effectiveDockVisible &&
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                // Record BOTH ambient backdrop AND NavHost content only when AGSL Liquid Glass dock is visible
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .then(
-                            if (liquidGlass && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            if (recordBackdrop) {
                                 Modifier.drawWithContent {
                                     backdropLayer.record {
                                         this@drawWithContent.drawContent()

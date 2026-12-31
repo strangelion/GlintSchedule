@@ -26,12 +26,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.OpenInNew
-import androidx.compose.material.icons.rounded.Alarm
-import androidx.compose.material.icons.rounded.LocationOn
-import androidx.compose.material.icons.rounded.OpenInNew
-import androidx.compose.material.icons.rounded.Schedule
+import com.glintschedule.app.ui.theme.GlintIcons
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -100,7 +95,7 @@ class ReminderAlarmActivity : ComponentActivity() {
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
-                                    Icons.Rounded.Alarm,
+                                    GlintIcons.Bell,
                                     contentDescription = null,
                                     tint = Color.White,
                                     modifier = Modifier.size(40.dp)
@@ -123,7 +118,7 @@ class ReminderAlarmActivity : ComponentActivity() {
                             Spacer(Modifier.height(16.dp))
                             if (location.isNotBlank()) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(Icons.Rounded.LocationOn, null, tint = Color(0xFFFFD166), modifier = Modifier.size(18.dp))
+                                    Icon(GlintIcons.Location, null, tint = Color(0xFFFFD166), modifier = Modifier.size(18.dp))
                                     Spacer(Modifier.size(4.dp))
                                     Text(location, color = Color.White, fontSize = 18.sp)
                                 }
@@ -131,7 +126,7 @@ class ReminderAlarmActivity : ComponentActivity() {
                             if (timeText.isNotBlank()) {
                                 Spacer(Modifier.height(6.dp))
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(Icons.Rounded.Schedule, null, tint = Color(0xFFCDE7F0), modifier = Modifier.size(16.dp))
+                                    Icon(GlintIcons.Clock, null, tint = Color(0xFFCDE7F0), modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.size(4.dp))
                                     Text(timeText, color = Color(0xFFCDE7F0), fontSize = 15.sp)
                                 }
@@ -172,7 +167,7 @@ class ReminderAlarmActivity : ComponentActivity() {
                                     shape = RoundedCornerShape(16.dp),
                                     colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White)
                                 ) {
-                                    Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, modifier = Modifier.size(18.dp))
+                                    Icon(GlintIcons.ExternalLink, null, modifier = Modifier.size(18.dp))
                                     Spacer(Modifier.size(8.dp))
                                     Text("打开 ${targetAppLabel ?: "关联应用"}", fontSize = 16.sp)
                                 }

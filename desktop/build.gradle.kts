@@ -33,6 +33,17 @@ dependencies {
 compose.desktop {
     application {
         mainClass = "com.glintschedule.desktop.MainKt"
+        jvmArgs += listOf(
+            "-Xms16m",
+            "-Xmx128m",
+            "-XX:+UseSerialGC",
+            "-XX:MaxHeapFreeRatio=20",
+            "-XX:MinHeapFreeRatio=10",
+            "-XX:MaxMetaspaceSize=96m",
+            "-XX:TieredStopAtLevel=1",
+            "-XX:SoftRefLRUPolicyMSPerMB=50",
+            "-Dsun.java2d.noddraw=true"
+        )
         nativeDistributions {
             targetFormats(TargetFormat.Msi, TargetFormat.Exe, TargetFormat.Dmg, TargetFormat.Deb)
             packageName = "GlintSchedule"
