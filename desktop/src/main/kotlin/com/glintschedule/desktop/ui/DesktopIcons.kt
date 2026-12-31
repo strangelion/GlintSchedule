@@ -408,6 +408,67 @@ object DesktopGlintIcons {
             }
         }
     }
+
+    val Help: ImageVector by lazy {
+        lineIcon("Help") {
+            strokePath {
+                moveTo(20.5f, 12f)
+                arcTo(8.5f, 8.5f, 0f, isMoreThanHalf = true, isPositiveArc = true, 3.5f, 12f)
+                arcTo(8.5f, 8.5f, 0f, isMoreThanHalf = true, isPositiveArc = true, 20.5f, 12f)
+                moveTo(9.4f, 9.5f)
+                curveTo(9.4f, 7.6f, 11f, 6.8f, 12.4f, 7f)
+                curveTo(13.9f, 7.2f, 14.8f, 8.2f, 14.6f, 9.6f)
+                curveTo(14.4f, 11f, 12f, 11.4f, 12f, 13.4f)
+            }
+            dot(12f, 16.6f, 0.9f)
+        }
+    }
+
+    val Copy: ImageVector by lazy {
+        lineIcon("Copy") {
+            strokePath {
+                moveTo(9.5f, 9f)
+                lineTo(18f, 9f)
+                quadTo(19.8f, 9f, 19.8f, 10.8f)
+                lineTo(19.8f, 18.2f)
+                quadTo(19.8f, 20f, 18f, 20f)
+                lineTo(9.5f, 20f)
+                quadTo(7.7f, 20f, 7.7f, 18.2f)
+                lineTo(7.7f, 10.8f)
+                quadTo(7.7f, 9f, 9.5f, 9f)
+                close()
+                moveTo(15.5f, 6.5f)
+                lineTo(15.5f, 5.8f)
+                quadTo(15.5f, 4f, 13.7f, 4f)
+                lineTo(6f, 4f)
+                quadTo(4.2f, 4f, 4.2f, 5.8f)
+                lineTo(4.2f, 13.5f)
+                quadTo(4.2f, 15.3f, 6f, 15.3f)
+            }
+        }
+    }
+
+    val Keyboard: ImageVector by lazy {
+        lineIcon("Keyboard") {
+            strokePath {
+                moveTo(5f, 6.5f)
+                lineTo(19f, 6.5f)
+                quadTo(21f, 6.5f, 21f, 8.5f)
+                lineTo(21f, 15.5f)
+                quadTo(21f, 17.5f, 19f, 17.5f)
+                lineTo(5f, 17.5f)
+                quadTo(3f, 17.5f, 3f, 15.5f)
+                lineTo(3f, 8.5f)
+                quadTo(3f, 6.5f, 5f, 6.5f)
+                close()
+                moveTo(7f, 14.5f); lineTo(17f, 14.5f)
+            }
+            dot(6.8f, 10.3f, 0.85f)
+            dot(10.2f, 10.3f, 0.85f)
+            dot(13.8f, 10.3f, 0.85f)
+            dot(17.2f, 10.3f, 0.85f)
+        }
+    }
 }
 
 /**

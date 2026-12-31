@@ -2,6 +2,9 @@ package com.glintschedule.desktop.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,6 +21,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
@@ -26,6 +31,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -34,6 +40,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -72,6 +86,7 @@ fun DesktopAiView(
     settings: DesktopSettings,
     memories: List<DesktopMemoryItem>,
     session: DesktopSessionState,
+    shortcutEvent: DesktopShortcutEvent? = null,
     prefilledPrompt: String?,
     onPrefilledConsumed: () -> Unit,
     onUpdateSettings: (DesktopSettings) -> Unit,
@@ -81,6 +96,7 @@ fun DesktopAiView(
     onNotify: (String) -> Unit
 ) {
     val c = LocalDesktopColors.current
+    val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
     val wireJson = remember { Json { ignoreUnknownKeys = true; prettyPrint = true } }
@@ -90,6 +106,8 @@ fun DesktopAiView(
     var showMemoryDrawer by remember { mutableStateOf(false) }
     var showUnrestrictedWarning by remember { mutableStateOf(false) }
     var pendingApproval by remember { mutableStateOf<PendingDesktopApproval?>(null) }
+    var historyCursor by remember { mutableIntStateOf(-1) }
+    var contextMenuMsgId by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(prefilledPrompt) {
         if (!prefilledPrompt.isNullOrBlank()) {
@@ -104,12 +122,27 @@ fun DesktopAiView(
         }
     }
 
+    LaunchedEffect(shortcutEvent?.seq) {
+        val ev = shortcutEvent ?: return@LaunchedEffect
+        when (ev.action) {
+            DesktopShortcutAction.CLEAR_CHAT -> {
+                onUpdateSession(DesktopSessionState())
+                historyCursor = -1
+                onNotify("已清空对话 (Ctrl+K)")
+            }
+            DesktopShortcutAction.TOGGLE_MEMORY -> showMemoryDrawer = !showMemoryDrawer
+            DesktopShortcutAction.APPROVE_PENDING -> pendingApproval?.decision?.complete(true)
+            DesktopShortcutAction.ESCAPE -> pendingApproval?.decision?.complete(false)
+            else -> Unit
+        }
+    }
+
     fun buildSystemPrompt(): String {
         val memText = if (memories.isEmpty()) "（暂无记忆）"
         else memories.take(20).joinToString("\n") { "- [${it.id}] (${it.tag}) ${it.content}" }
         val summaryBlock = if (session.rollingSummary.isBlank()) "" else "\n## 历史对话摘要\n${session.rollingSummary}\n"
         return """
-            你是琉课（GlintSchedule）桌面端原生 AI 助手，具备类似 Pi / DeepSeek Harness 的基础工具调用、长期记忆与上下文压缩能力。
+            你是琉课（GlintSchedule）桌面端原生 AI 助手，支持工具调用、长期记忆与上下文压缩。
             你可以协助用户管理课表、检查排课冲突、管理待办与调休、读写工作区文件、搜索目录及执行本地命令。
             当前工作区目录：${settings.agentWorkspaceDir}
             当前审查策略：${settings.reviewPolicy.label}（${settings.reviewPolicy.desc}）
@@ -337,10 +370,10 @@ fun DesktopAiView(
                     if (session.messages.isEmpty()) {
                         item {
                             Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text("琉课桌面 AI 助手（Pi / Harness 风格）", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = c.textPrimary)
+                                Text("琉课 AI 助手", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = c.textPrimary)
                                 Text("• 管理课表 / 待办 / 放假调休与排课冲突检查", fontSize = 12.5.sp, color = c.textSecondary)
                                 Text("• 读写与搜索工作区文件、调用系统打开文件/链接、执行终端命令", fontSize = 12.5.sp, color = c.textSecondary)
-                                Text("• 顶部可随时切换审查策略：智能风险审查 / 全部手动审查 / 无审查模式", fontSize = 12.5.sp, color = c.textSecondary)
+                                Text("• 顶部可切换审查策略；Enter 发送，Shift+Enter 换行，长按或右键消息可复制", fontSize = 12.5.sp, color = c.textSecondary)
                             }
                         }
                     }
@@ -362,13 +395,41 @@ fun DesktopAiView(
                     items(session.messages, key = { it.id }) { msg ->
                         when (msg.role) {
                             "user" -> Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(14.dp, 14.dp, 4.dp, 14.dp))
-                                        .background(c.accent)
-                                        .padding(horizontal = 14.dp, vertical = 9.dp)
-                                ) {
-                                    Text(msg.text, color = Color.White, fontSize = 13.5.sp)
+                                Box {
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(14.dp, 14.dp, 4.dp, 14.dp))
+                                            .background(c.accent)
+                                            .desktopContextTrigger(
+                                                onClick = {},
+                                                onContextMenu = { contextMenuMsgId = msg.id }
+                                            )
+                                            .padding(horizontal = 14.dp, vertical = 9.dp)
+                                    ) {
+                                        Text(msg.text, color = Color.White, fontSize = 13.5.sp)
+                                    }
+                                    DropdownMenu(
+                                        expanded = contextMenuMsgId == msg.id,
+                                        onDismissRequest = { contextMenuMsgId = null }
+                                    ) {
+                                        DropdownMenuItem(
+                                            text = { Text("复制内容") },
+                                            leadingIcon = { Icon(DesktopGlintIcons.Copy, null, modifier = Modifier.size(16.dp)) },
+                                            onClick = {
+                                                clipboard.setText(AnnotatedString(msg.text))
+                                                contextMenuMsgId = null
+                                                onNotify("已复制到剪贴板")
+                                            }
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text("填入输入框") },
+                                            leadingIcon = { Icon(DesktopGlintIcons.Edit, null, modifier = Modifier.size(16.dp)) },
+                                            onClick = {
+                                                input = msg.text
+                                                contextMenuMsgId = null
+                                            }
+                                        )
+                                    }
                                 }
                             }
                             "tool" -> Row(modifier = Modifier.fillMaxWidth()) {
@@ -397,13 +458,41 @@ fun DesktopAiView(
                             }
                             else -> if (msg.text.isNotBlank()) {
                                 Row(modifier = Modifier.fillMaxWidth()) {
-                                    Box(
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(14.dp, 14.dp, 14.dp, 4.dp))
-                                            .background(c.subtle.copy(alpha = 0.78f))
-                                            .padding(horizontal = 14.dp, vertical = 10.dp)
-                                    ) {
-                                        Text(msg.text, color = c.textPrimary, fontSize = 13.5.sp)
+                                    Box {
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(14.dp, 14.dp, 14.dp, 4.dp))
+                                                .background(c.subtle.copy(alpha = 0.78f))
+                                                .desktopContextTrigger(
+                                                    onClick = {},
+                                                    onContextMenu = { contextMenuMsgId = msg.id }
+                                                )
+                                                .padding(horizontal = 14.dp, vertical = 10.dp)
+                                        ) {
+                                            Text(msg.text, color = c.textPrimary, fontSize = 13.5.sp)
+                                        }
+                                        DropdownMenu(
+                                            expanded = contextMenuMsgId == msg.id,
+                                            onDismissRequest = { contextMenuMsgId = null }
+                                        ) {
+                                            DropdownMenuItem(
+                                                text = { Text("复制内容") },
+                                                leadingIcon = { Icon(DesktopGlintIcons.Copy, null, modifier = Modifier.size(16.dp)) },
+                                                onClick = {
+                                                    clipboard.setText(AnnotatedString(msg.text))
+                                                    contextMenuMsgId = null
+                                                    onNotify("已复制到剪贴板")
+                                                }
+                                            )
+                                            DropdownMenuItem(
+                                                text = { Text("填入输入框") },
+                                                leadingIcon = { Icon(DesktopGlintIcons.Edit, null, modifier = Modifier.size(16.dp)) },
+                                                onClick = {
+                                                    input = msg.text
+                                                    contextMenuMsgId = null
+                                                }
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -460,21 +549,56 @@ fun DesktopAiView(
                 }
             }
 
+            val userHistory = remember(session.messages) {
+                session.messages.filter { it.role == "user" }.map { it.text }.reversed()
+            }
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(
                     value = input,
-                    onValueChange = { input = it },
-                    placeholder = { Text("输入指令（例如：检查我这周课表冲突 / 列出工作区文件 / 记录明天要交高数作业）...") },
+                    onValueChange = {
+                        input = it
+                        if (it.isEmpty()) historyCursor = -1
+                    },
+                    placeholder = { Text("输入指令（Enter 发送 · Shift+Enter 换行 · ↑/↓ 回溯历史）...") },
                     maxLines = 4,
                     shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier
+                        .weight(1f)
+                        .onPreviewKeyEvent { ev ->
+                            if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                            when {
+                                ev.key == Key.Enter && !ev.isShiftPressed -> {
+                                    if (!busy && input.isNotBlank()) {
+                                        historyCursor = -1
+                                        runAgentLoop(input)
+                                    }
+                                    true
+                                }
+                                ev.key == Key.DirectionUp && (input.isEmpty() || historyCursor >= 0) && userHistory.isNotEmpty() -> {
+                                    val next = (historyCursor + 1).coerceAtMost(userHistory.lastIndex)
+                                    historyCursor = next
+                                    input = userHistory[next]
+                                    true
+                                }
+                                ev.key == Key.DirectionDown && historyCursor >= 0 -> {
+                                    val next = historyCursor - 1
+                                    historyCursor = next
+                                    input = if (next >= 0) userHistory[next] else ""
+                                    true
+                                }
+                                else -> false
+                            }
+                        }
                 )
                 DesktopPrimaryButton(
                     text = "发送",
                     icon = DesktopGlintIcons.Send,
                     enabled = !busy && input.isNotBlank(),
                     modifier = Modifier.height(48.dp),
-                    onClick = { runAgentLoop(input) }
+                    onClick = {
+                        historyCursor = -1
+                        runAgentLoop(input)
+                    }
                 )
             }
         }

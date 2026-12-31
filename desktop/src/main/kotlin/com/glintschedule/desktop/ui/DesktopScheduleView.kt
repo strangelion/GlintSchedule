@@ -2,7 +2,9 @@ package com.glintschedule.desktop.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,11 +20,14 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -30,7 +35,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.isShiftPressed
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -47,7 +57,10 @@ import java.time.LocalDate
 @Composable
 fun DesktopScheduleView(
     snapshot: GlintSyncSnapshot,
+    shortcutEvent: DesktopShortcutEvent? = null,
     onUpdateSnapshot: (GlintSyncSnapshot) -> Unit,
+    onAddTaskForCourse: (String) -> Unit = {},
+    onAskAiForCourse: (String) -> Unit = {},
     onNotify: (String) -> Unit
 ) {
     val c = LocalDesktopColors.current
@@ -56,6 +69,27 @@ fun DesktopScheduleView(
     }
     var viewWeek by remember(realCurrentWeek) { mutableStateOf(realCurrentWeek) }
     var selectedCourse by remember { mutableStateOf<SyncCourse?>(null) }
+    var menuCellKey by remember { mutableStateOf<String?>(null) }
+    val nameFocus = remember { FocusRequester() }
+    val totalWeeks = snapshot.semester.totalWeeks.coerceAtLeast(1)
+
+    LaunchedEffect(shortcutEvent?.seq) {
+        val ev = shortcutEvent ?: return@LaunchedEffect
+        when (ev.action) {
+            DesktopShortcutAction.PREV_WEEK -> viewWeek = (viewWeek - 1).coerceAtLeast(1)
+            DesktopShortcutAction.NEXT_WEEK -> viewWeek = (viewWeek + 1).coerceAtMost(totalWeeks)
+            DesktopShortcutAction.JUMP_TODAY -> viewWeek = realCurrentWeek
+            DesktopShortcutAction.NEW_ITEM -> {
+                selectedCourse = null
+                runCatching { nameFocus.requestFocus() }
+            }
+            DesktopShortcutAction.ESCAPE -> {
+                selectedCourse = null
+                menuCellKey = null
+            }
+            else -> Unit
+        }
+    }
 
     var formName by remember { mutableStateOf("") }
     var formTeacher by remember { mutableStateOf("") }
@@ -148,7 +182,29 @@ fun DesktopScheduleView(
                 }
             }
 
-            DesktopCard(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            DesktopCard(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .pointerInput(totalWeeks) {
+                        awaitPointerEventScope {
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                if (event.type == PointerEventType.Scroll && event.keyboardModifiers.isShiftPressed) {
+                                    val delta = event.changes.firstOrNull()?.scrollDelta ?: continue
+                                    val amt = if (kotlin.math.abs(delta.x) > kotlin.math.abs(delta.y)) delta.x else delta.y
+                                    if (amt > 0.2f) {
+                                        viewWeek = (viewWeek + 1).coerceAtMost(totalWeeks)
+                                        event.changes.forEach { it.consume() }
+                                    } else if (amt < -0.2f) {
+                                        viewWeek = (viewWeek - 1).coerceAtLeast(1)
+                                        event.changes.forEach { it.consume() }
+                                    }
+                                }
+                            }
+                        }
+                    }
+            ) {
                 Column(modifier = Modifier.fillMaxSize()) {
                     // Header Row
                     Row(
@@ -225,23 +281,37 @@ fun DesktopScheduleView(
                                                 sec in s.startSection..s.endSection
                                         }
                                     }
+                                    val cellKey = "$d-$sec"
+                                    val interactionSource = remember(cellKey) { MutableInteractionSource() }
+                                    val hovered by interactionSource.collectIsHoveredAsState()
                                     Box(
                                         modifier = Modifier
                                             .weight(1f)
                                             .fillMaxHeight()
-                                            .background(if (isToday) c.accent.copy(alpha = 0.04f) else Color.Transparent)
+                                            .hoverable(interactionSource)
+                                            .background(
+                                                when {
+                                                    hovered -> c.accent.copy(alpha = if (c.isDark) 0.12f else 0.08f)
+                                                    isToday -> c.accent.copy(alpha = 0.04f)
+                                                    else -> Color.Transparent
+                                                }
+                                            )
                                             .border(0.35.dp, c.border.copy(alpha = 0.45f))
                                             .padding(2.5.dp)
-                                            .clickable {
-                                                if (hits.isNotEmpty()) {
-                                                    loadCourseToForm(hits.first())
-                                                } else {
-                                                    selectedCourse = null
-                                                    formDay = d.toString()
-                                                    formStartSec = sec.toString()
-                                                    formEndSec = (sec + 1).coerceAtMost(maxSection).toString()
-                                                }
-                                            }
+                                            .desktopContextTrigger(
+                                                onClick = {
+                                                    if (hits.isNotEmpty()) {
+                                                        loadCourseToForm(hits.first())
+                                                    } else {
+                                                        selectedCourse = null
+                                                        formDay = d.toString()
+                                                        formStartSec = sec.toString()
+                                                        formEndSec = (sec + 1).coerceAtMost(maxSection).toString()
+                                                        runCatching { nameFocus.requestFocus() }
+                                                    }
+                                                },
+                                                onContextMenu = { menuCellKey = cellKey }
+                                            )
                                     ) {
                                         if (hits.isNotEmpty()) {
                                             val first = hits.first()
@@ -293,6 +363,81 @@ fun DesktopScheduleView(
                                                 }
                                             }
                                         }
+                                        DropdownMenu(
+                                            expanded = menuCellKey == cellKey,
+                                            onDismissRequest = { menuCellKey = null }
+                                        ) {
+                                            if (hits.isNotEmpty()) {
+                                                val target = hits.first()
+                                                DropdownMenuItem(
+                                                    text = { Text("编辑课程") },
+                                                    leadingIcon = { Icon(DesktopGlintIcons.Edit, null, modifier = Modifier.size(16.dp)) },
+                                                    onClick = {
+                                                        menuCellKey = null
+                                                        loadCourseToForm(target)
+                                                        runCatching { nameFocus.requestFocus() }
+                                                    }
+                                                )
+                                                DropdownMenuItem(
+                                                    text = { Text("为该课添加待办") },
+                                                    leadingIcon = { Icon(DesktopGlintIcons.Tasks, null, modifier = Modifier.size(16.dp)) },
+                                                    onClick = {
+                                                        menuCellKey = null
+                                                        onAddTaskForCourse(target.name)
+                                                    }
+                                                )
+                                                DropdownMenuItem(
+                                                    text = { Text("让 AI 协助规划") },
+                                                    leadingIcon = { Icon(DesktopGlintIcons.Sparkles, null, modifier = Modifier.size(16.dp)) },
+                                                    onClick = {
+                                                        menuCellKey = null
+                                                        onAskAiForCourse("帮我规划课程「${target.name}」的预习/复习与作业安排，并检查是否有冲突。")
+                                                    }
+                                                )
+                                                DropdownMenuItem(
+                                                    text = { Text("删除该课程", color = c.danger) },
+                                                    leadingIcon = { Icon(DesktopGlintIcons.Trash, null, tint = c.danger, modifier = Modifier.size(16.dp)) },
+                                                    onClick = {
+                                                        menuCellKey = null
+                                                        onUpdateSnapshot(
+                                                            snapshot.copy(
+                                                                courses = snapshot.courses.filterNot { it.name == target.name },
+                                                                exportedAtMillis = System.currentTimeMillis()
+                                                            )
+                                                        )
+                                                        onNotify("已删除课程「${target.name}」")
+                                                    }
+                                                )
+                                            } else {
+                                                DropdownMenuItem(
+                                                    text = { Text("在此节次添加课程") },
+                                                    leadingIcon = { Icon(DesktopGlintIcons.Plus, null, modifier = Modifier.size(16.dp)) },
+                                                    onClick = {
+                                                        menuCellKey = null
+                                                        selectedCourse = null
+                                                        formDay = d.toString()
+                                                        formStartSec = sec.toString()
+                                                        formEndSec = (sec + 1).coerceAtMost(maxSection).toString()
+                                                        runCatching { nameFocus.requestFocus() }
+                                                    }
+                                                )
+                                                DropdownMenuItem(
+                                                    text = { Text("将此日设为放假停课") },
+                                                    leadingIcon = { Icon(DesktopGlintIcons.Warning, null, modifier = Modifier.size(16.dp)) },
+                                                    onClick = {
+                                                        menuCellKey = null
+                                                        val rest = snapshot.daySwaps.filterNot { it.dateEpochDay == date.toEpochDay() }
+                                                        onUpdateSnapshot(
+                                                            snapshot.copy(
+                                                                daySwaps = (rest + SyncDaySwap(date.toEpochDay(), "HOLIDAY", label = "放假")).sortedBy { it.dateEpochDay },
+                                                                exportedAtMillis = System.currentTimeMillis()
+                                                            )
+                                                        )
+                                                        onNotify("已将 $date 设为放假停课")
+                                                    }
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -336,7 +481,7 @@ fun DesktopScheduleView(
                     label = { Text("课程名称") },
                     singleLine = true,
                     shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth().focusRequester(nameFocus)
                 )
                 OutlinedTextField(
                     value = formTeacher,

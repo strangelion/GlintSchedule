@@ -25,6 +25,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -57,13 +58,18 @@ private enum class DesktopTab(val label: String, val icon: ImageVector) {
 }
 
 @Composable
-fun DesktopApp(dataStore: DesktopDataStore = remember { DesktopDataStore() }) {
+fun DesktopApp(
+    dataStore: DesktopDataStore = remember { DesktopDataStore() },
+    shortcutEvent: DesktopShortcutEvent? = null
+) {
     var settings by remember { mutableStateOf(dataStore.loadSettings()) }
     var snapshot by remember { mutableStateOf(dataStore.loadSnapshot(settings)) }
     var memories by remember { mutableStateOf(dataStore.loadMemories()) }
     var session by remember { mutableStateOf(dataStore.loadSession()) }
     var activeTab by remember { mutableStateOf(DesktopTab.SCHEDULE) }
     var aiPrefill by remember { mutableStateOf<String?>(null) }
+    var taskPrefillCourse by remember { mutableStateOf<String?>(null) }
+    var showShortcutHelp by remember { mutableStateOf(false) }
 
     val snackbarHost = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -93,6 +99,21 @@ fun DesktopApp(dataStore: DesktopDataStore = remember { DesktopDataStore() }) {
         dataStore.saveSession(next)
     }
 
+    LaunchedEffect(shortcutEvent?.seq) {
+        val ev = shortcutEvent ?: return@LaunchedEffect
+        when (ev.action) {
+            DesktopShortcutAction.TAB_1 -> activeTab = DesktopTab.SCHEDULE
+            DesktopShortcutAction.TAB_2 -> activeTab = DesktopTab.TASKS
+            DesktopShortcutAction.TAB_3 -> activeTab = DesktopTab.SYNC
+            DesktopShortcutAction.TAB_4 -> activeTab = DesktopTab.AI
+            DesktopShortcutAction.TAB_5, DesktopShortcutAction.OPEN_SETTINGS -> activeTab = DesktopTab.SETTINGS
+            DesktopShortcutAction.TOGGLE_THEME -> updateSettings(settings.copy(darkTheme = !settings.darkTheme))
+            DesktopShortcutAction.TOGGLE_HELP -> showShortcutHelp = !showShortcutHelp
+            DesktopShortcutAction.ESCAPE -> if (showShortcutHelp) showShortcutHelp = false
+            else -> Unit
+        }
+    }
+
     DesktopTheme(
         dark = settings.darkTheme,
         windowEffect = settings.windowEffect,
@@ -112,7 +133,7 @@ fun DesktopApp(dataStore: DesktopDataStore = remember { DesktopDataStore() }) {
             Box(modifier = Modifier.fillMaxSize().padding(pad)) {
                 DesktopGlassBackdrop()
                 Row(modifier = Modifier.fillMaxSize()) {
-                    // Floating Glass NavigationRail matching Android tablet/landscape style
+                    // Floating Glass NavigationRail
                     Box(
                         modifier = Modifier
                             .fillMaxHeight()
@@ -195,8 +216,15 @@ fun DesktopApp(dataStore: DesktopDataStore = remember { DesktopDataStore() }) {
 
                             Spacer(Modifier.weight(1f))
                             DesktopIconButton(
+                                icon = DesktopGlintIcons.Help,
+                                contentDescription = "快捷键与鼠标操作 (F1)",
+                                tint = c.textSecondary,
+                                onClick = { showShortcutHelp = true }
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            DesktopIconButton(
                                 icon = if (settings.darkTheme) DesktopGlintIcons.Sun else DesktopGlintIcons.Moon,
-                                contentDescription = "切换深浅外观",
+                                contentDescription = "切换深浅外观 (Ctrl+D)",
                                 tint = c.textSecondary,
                                 onClick = { updateSettings(settings.copy(darkTheme = !settings.darkTheme)) }
                             )
@@ -208,11 +236,23 @@ fun DesktopApp(dataStore: DesktopDataStore = remember { DesktopDataStore() }) {
                         when (activeTab) {
                             DesktopTab.SCHEDULE -> DesktopScheduleView(
                                 snapshot = snapshot,
+                                shortcutEvent = shortcutEvent,
                                 onUpdateSnapshot = ::updateSnapshot,
+                                onAddTaskForCourse = { cName ->
+                                    taskPrefillCourse = cName
+                                    activeTab = DesktopTab.TASKS
+                                },
+                                onAskAiForCourse = { prompt ->
+                                    aiPrefill = prompt
+                                    activeTab = DesktopTab.AI
+                                },
                                 onNotify = ::notify
                             )
                             DesktopTab.TASKS -> DesktopTasksView(
                                 snapshot = snapshot,
+                                shortcutEvent = shortcutEvent,
+                                prefilledCourseName = taskPrefillCourse,
+                                onPrefilledCourseConsumed = { taskPrefillCourse = null },
                                 onUpdateSnapshot = ::updateSnapshot,
                                 onSendToAi = { prompt ->
                                     aiPrefill = prompt
@@ -223,6 +263,7 @@ fun DesktopApp(dataStore: DesktopDataStore = remember { DesktopDataStore() }) {
                             DesktopTab.SYNC -> DesktopSyncView(
                                 snapshot = snapshot,
                                 settings = settings,
+                                shortcutEvent = shortcutEvent,
                                 onUpdateSettings = ::updateSettings,
                                 onUpdateSnapshot = ::updateSnapshot,
                                 onNotify = ::notify
@@ -232,6 +273,7 @@ fun DesktopApp(dataStore: DesktopDataStore = remember { DesktopDataStore() }) {
                                 settings = settings,
                                 memories = memories,
                                 session = session,
+                                shortcutEvent = shortcutEvent,
                                 prefilledPrompt = aiPrefill,
                                 onPrefilledConsumed = { aiPrefill = null },
                                 onUpdateSettings = ::updateSettings,
@@ -252,6 +294,10 @@ fun DesktopApp(dataStore: DesktopDataStore = remember { DesktopDataStore() }) {
                     }
                 }
             }
+        }
+
+        if (showShortcutHelp) {
+            DesktopShortcutHelpDialog(onDismiss = { showShortcutHelp = false })
         }
     }
 }

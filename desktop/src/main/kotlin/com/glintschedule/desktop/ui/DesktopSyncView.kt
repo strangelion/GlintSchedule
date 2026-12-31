@@ -15,6 +15,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -43,6 +44,7 @@ import javax.swing.filechooser.FileNameExtensionFilter
 fun DesktopSyncView(
     snapshot: GlintSyncSnapshot,
     settings: DesktopSettings,
+    shortcutEvent: DesktopShortcutEvent? = null,
     onUpdateSettings: (DesktopSettings) -> Unit,
     onUpdateSnapshot: (GlintSyncSnapshot) -> Unit,
     onNotify: (String) -> Unit
@@ -64,6 +66,28 @@ fun DesktopSyncView(
         report.conflicts.forEach { choices[it.id] = it.defaultChoice }
         statusText = "已从 $sourceLabel 拉取：${report.summary}"
         onNotify(statusText)
+    }
+
+    fun triggerLanPull() {
+        if (busy) return
+        busy = true
+        scope.launch {
+            val res = DesktopSyncClient.pullFromPhone(
+                settings.phoneSyncUrl, settings.phoneSyncToken, settings.deviceId, settings.deviceName
+            )
+            busy = false
+            res.onSuccess { loadRemoteForDiff(it, "手机端") }
+                .onFailure {
+                    statusText = "连接失败：${it.message}"
+                    onNotify(statusText)
+                }
+        }
+    }
+
+    LaunchedEffect(shortcutEvent?.seq) {
+        if (shortcutEvent?.action == DesktopShortcutAction.REFRESH_SYNC) {
+            triggerLanPull()
+        }
     }
 
     fun applyMerged(pushBackToPhone: Boolean) {
@@ -133,20 +157,7 @@ fun DesktopSyncView(
                             text = if (busy) "正在同步..." else "拉取并检测冲突",
                             icon = DesktopGlintIcons.Download,
                             enabled = !busy,
-                            onClick = {
-                                busy = true
-                                scope.launch {
-                                    val res = DesktopSyncClient.pullFromPhone(
-                                        settings.phoneSyncUrl, settings.phoneSyncToken, settings.deviceId, settings.deviceName
-                                    )
-                                    busy = false
-                                    res.onSuccess { loadRemoteForDiff(it, "手机端") }
-                                        .onFailure {
-                                            statusText = "连接失败：${it.message}"
-                                            onNotify(statusText)
-                                        }
-                                }
-                            }
+                            onClick = { triggerLanPull() }
                         )
                         DesktopGhostButton(
                             text = "合并并回写手机",
