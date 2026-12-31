@@ -141,7 +141,7 @@ jobs:
         run: chmod +x gradlew
 
       - name: Run unit tests and debug build
-        run: ./gradlew testDebugUnitTest assembleDebug --no-daemon
+        run: ./gradlew :shared-sync:test :desktop:test :desktop:compileKotlin :app:testDebugUnitTest :app:assembleDebug --no-daemon
 
       - name: Run Android Lint
         continue-on-error: true

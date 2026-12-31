@@ -49,7 +49,7 @@ jobs:
           fi
 
       - name: Run unit tests
-        run: ./gradlew testDebugUnitTest --no-daemon
+        run: ./gradlew :shared-sync:test :desktop:test :app:testDebugUnitTest --no-daemon
 
       - name: Decode release keystore (if secrets configured)
         id: keystore
@@ -71,7 +71,7 @@ jobs:
           SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
           SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
           SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
-        run: ./gradlew assembleDebug assembleRelease --no-daemon
+        run: ./gradlew :app:assembleDebug :app:assembleRelease --no-daemon
 
       - name: Verify Release APK signature (when keystore configured)
         if: steps.keystore.outputs.signed == 'true'
