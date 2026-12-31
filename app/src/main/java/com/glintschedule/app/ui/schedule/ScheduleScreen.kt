@@ -90,6 +90,7 @@ import com.glintschedule.app.ui.theme.CourseCardStyle
 import com.glintschedule.app.ui.theme.GlintCalendarDialog
 import com.glintschedule.app.ui.theme.GlintIcons
 import com.glintschedule.app.ui.theme.LocalWindowLayoutClass
+import com.glintschedule.app.ui.theme.LocalWindowLayoutInfo
 import com.glintschedule.app.ui.theme.OverlapDisplayMode
 import com.glintschedule.app.ui.theme.WindowLayoutClass
 import com.glintschedule.app.ui.theme.liquidGlassRimBrush
@@ -127,8 +128,10 @@ fun ScheduleScreen(
 ) {
     val context = LocalContext.current
     val colors = LocalPureColors.current
-    val layoutClass = LocalWindowLayoutClass.current
-    val isExpanded = layoutClass == WindowLayoutClass.EXPANDED
+    val layoutInfo = LocalWindowLayoutInfo.current
+    val useSideRail = layoutInfo.useSideRail
+    val useTwoPane = layoutInfo.useTwoPane
+    var showSidePane by remember { mutableStateOf(true) }
     val windowEffect by ThemePrefs.windowEffect.collectAsState()
     val glassStyle by ThemePrefs.liquidGlassStyle.collectAsState()
     val hasSeenHomeGuide by ThemePrefs.hasSeenHomeGuide.collectAsState()
@@ -148,6 +151,7 @@ fun ScheduleScreen(
     }
 
     var todayMode by remember { mutableStateOf(false) }
+    val activeTwoPane = useTwoPane && showSidePane && !todayMode
     LaunchedEffect(forceTodayTrigger) {
         if (forceTodayTrigger > 0) todayMode = true
     }
@@ -272,27 +276,36 @@ fun ScheduleScreen(
                 actions = {
                     PureLabeledActionButton(
                         icon = GlintIcons.Swap,
-                        label = if (isExpanded) "调课调休" else "调休",
-                        horizontal = isExpanded,
+                        label = if (useSideRail) "调课调休" else "调休",
+                        horizontal = useSideRail,
                         onClick = onOpenExceptionManager
                     )
                     PureLabeledActionButton(
                         icon = GlintIcons.Import,
-                        label = if (isExpanded) "教务导入" else "导入",
-                        horizontal = isExpanded,
+                        label = if (useSideRail) "教务导入" else "导入",
+                        horizontal = useSideRail,
                         onClick = onOpenPortalImport
                     )
-                    PureLabeledActionButton(
-                        icon = if (todayMode) GlintIcons.WeekView else GlintIcons.DayView,
-                        label = when {
-                            todayMode && isExpanded -> "周课表"
-                            todayMode -> "周视图"
-                            isExpanded -> "今日日程"
-                            else -> "日视图"
-                        },
-                        horizontal = isExpanded,
-                        onClick = { todayMode = !todayMode }
-                    )
+                    if (useTwoPane && !todayMode) {
+                        PureLabeledActionButton(
+                            icon = GlintIcons.DayView,
+                            label = if (showSidePane) "隐藏侧栏" else "今日侧栏",
+                            horizontal = true,
+                            onClick = { showSidePane = !showSidePane }
+                        )
+                    } else {
+                        PureLabeledActionButton(
+                            icon = if (todayMode) GlintIcons.WeekView else GlintIcons.DayView,
+                            label = when {
+                                todayMode && useSideRail -> "周课表"
+                                todayMode -> "周视图"
+                                useSideRail -> "今日日程"
+                                else -> "日视图"
+                            },
+                            horizontal = useSideRail,
+                            onClick = { todayMode = !todayMode }
+                        )
+                    }
                 }
             )
 
@@ -306,20 +319,44 @@ fun ScheduleScreen(
             }
 
             if (todayMode) {
-                AdaptiveCenteredColumn(maxWidth = 760.dp, modifier = Modifier.weight(1f)) {
-                    TodayAgendaView(
-                        state = state,
-                        onSelectInstance = { selectedInstance = it },
-                        onToggleTask = onToggleTask,
-                        onLaunchApp = onLaunchApp,
-                        onAddCourse = { onAddCourse(null, null) },
-                        onOpenPortalImport = onOpenPortalImport
+                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                    AdaptiveCenteredColumn(maxWidth = 760.dp, modifier = Modifier.fillMaxSize()) {
+                        TodayAgendaView(
+                            state = state,
+                            onSelectInstance = { selectedInstance = it },
+                            onToggleTask = onToggleTask,
+                            onLaunchApp = onLaunchApp,
+                            onAddCourse = { onAddCourse(null, null) },
+                            onOpenPortalImport = onOpenPortalImport
+                        )
+                    }
+                    PureSquircleFab(
+                        icon = GlintIcons.Plus,
+                        contentDescription = "添加课程",
+                        onClick = { onAddCourse(null, null) },
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .navigationBarsPadding()
+                            .padding(end = 16.dp, bottom = fabBottomPad)
                     )
                 }
-            } else if (isExpanded) {
-                // Tablet / wide-screen two-pane layout: weekly grid left + live detail/today pane right
-                Row(modifier = Modifier.fillMaxSize()) {
-                    Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+            } else if (useSideRail) {
+                // Wide screen (phone landscape or tablet): rounded timetable card with optional right detail pane
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .navigationBarsPadding()
+                        .padding(start = 8.dp, end = 12.dp, top = 6.dp, bottom = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    val gridShape = RoundedCornerShape(20.dp)
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clip(gridShape)
+                            .border(0.8.dp, colors.border.copy(alpha = 0.55f), gridShape)
+                    ) {
                         HorizontalPager(
                             state = pagerState,
                             modifier = Modifier.fillMaxSize()
@@ -339,71 +376,81 @@ fun ScheduleScreen(
                                 }
                             )
                         }
+                        PureSquircleFab(
+                            icon = GlintIcons.Plus,
+                            contentDescription = "添加课程",
+                            onClick = { onAddCourse(null, null) },
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(end = 14.dp, bottom = 14.dp)
+                        )
                     }
-                    ExpandedSideDetailPane(
-                        state = state,
-                        selectedInstance = selectedInstance,
-                        onClearSelection = { selectedInstance = null },
-                        onSelectInstance = { selectedInstance = it },
-                        onToggleTask = onToggleTask,
-                        onLaunchApp = onLaunchApp,
-                        onQuickCancel = { inst ->
-                            onQuickCancelSession(inst)
-                            selectedInstance = null
-                        },
-                        onQuickMove = { inst ->
-                            selectedInstance = null
-                            movingInstance = inst
-                        },
-                        onEdit = { inst ->
-                            selectedInstance = null
-                            if (inst.course.id > 0L) onEditCourse(inst.course.id)
-                            else onOpenExceptionManager()
-                        },
-                        onDelete = { inst ->
-                            val id = inst.course.id
-                            selectedInstance = null
-                            if (id > 0L) confirmDeleteCourseId = id
-                            else onQuickCancelSession(inst)
-                        },
-                        modifier = Modifier
-                            .width(316.dp)
-                            .fillMaxHeight()
-                            .padding(start = 10.dp, end = 12.dp, top = 8.dp, bottom = 14.dp)
-                    )
+                    if (activeTwoPane) {
+                        ExpandedSideDetailPane(
+                            state = state,
+                            selectedInstance = selectedInstance,
+                            onClearSelection = { selectedInstance = null },
+                            onSelectInstance = { selectedInstance = it },
+                            onToggleTask = onToggleTask,
+                            onLaunchApp = onLaunchApp,
+                            onQuickCancel = { inst ->
+                                onQuickCancelSession(inst)
+                                selectedInstance = null
+                            },
+                            onQuickMove = { inst ->
+                                selectedInstance = null
+                                movingInstance = inst
+                            },
+                            onEdit = { inst ->
+                                selectedInstance = null
+                                if (inst.course.id > 0L) onEditCourse(inst.course.id)
+                                else onOpenExceptionManager()
+                            },
+                            onDelete = { inst ->
+                                val id = inst.course.id
+                                selectedInstance = null
+                                if (id > 0L) confirmDeleteCourseId = id
+                                else onQuickCancelSession(inst)
+                            },
+                            modifier = Modifier
+                                .width(296.dp)
+                                .fillMaxHeight()
+                        )
+                    }
                 }
             } else {
-                HorizontalPager(
-                    state = pagerState,
-                    modifier = Modifier.fillMaxSize()
-                ) { pageIndex ->
-                    val weekNum = pageIndex + 1
-                    WeeklyTimetableGrid(
-                        weekNumber = weekNum,
-                        state = state,
-                        hasWallpaper = hasActiveWallpaper,
-                        onCourseClick = { selectedInstance = it },
-                        onOverlapClusterClick = { selectedOverlapCluster = it },
-                        onEmptyCellClick = { day, section -> onAddCourse(day, section) },
-                        onJumpToWeek = { targetWeek ->
-                            scope.launch {
-                                pagerState.animateScrollToPage((targetWeek - 1).coerceIn(0, totalWeeks - 1))
+                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                    HorizontalPager(
+                        state = pagerState,
+                        modifier = Modifier.fillMaxSize()
+                    ) { pageIndex ->
+                        val weekNum = pageIndex + 1
+                        WeeklyTimetableGrid(
+                            weekNumber = weekNum,
+                            state = state,
+                            hasWallpaper = hasActiveWallpaper,
+                            onCourseClick = { selectedInstance = it },
+                            onOverlapClusterClick = { selectedOverlapCluster = it },
+                            onEmptyCellClick = { day, section -> onAddCourse(day, section) },
+                            onJumpToWeek = { targetWeek ->
+                                scope.launch {
+                                    pagerState.animateScrollToPage((targetWeek - 1).coerceIn(0, totalWeeks - 1))
+                                }
                             }
-                        }
+                        )
+                    }
+                    PureSquircleFab(
+                        icon = GlintIcons.Plus,
+                        contentDescription = "添加课程",
+                        onClick = { onAddCourse(null, null) },
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .navigationBarsPadding()
+                            .padding(end = 16.dp, bottom = fabBottomPad)
                     )
                 }
             }
         }
-
-        PureSquircleFab(
-            icon = GlintIcons.Plus,
-            contentDescription = "添加课程",
-            onClick = { onAddCourse(null, null) },
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .navigationBarsPadding()
-                .padding(end = if (isExpanded && !todayMode) 334.dp else 16.dp, bottom = fabBottomPad)
-        )
 
         if (!hasSeenHomeGuide) {
             ScheduleOnboardingOverlay(
@@ -538,7 +585,7 @@ fun ScheduleScreen(
     }
 
     selectedInstance?.let { inst ->
-        if (!isExpanded || todayMode) {
+        if (!activeTwoPane) {
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         val relatedTasks = state.tasks.filter { it.courseId == inst.course.id && !it.completed }
         ModalBottomSheet(
@@ -839,7 +886,7 @@ private fun WeeklyTimetableGrid(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(scrollState)
-                .padding(bottom = 84.dp)
+                .padding(bottom = if (dockVisible) 84.dp else 14.dp)
         ) {
             // Time rail
             Column(modifier = Modifier.width(timeColWidth).background(stripBg)) {

@@ -93,11 +93,13 @@ import com.glintschedule.app.ui.theme.LocalDockVisible
 import com.glintschedule.app.ui.theme.LocalHazeState
 import com.glintschedule.app.ui.theme.LocalPureColors
 import com.glintschedule.app.ui.theme.LocalWindowLayoutClass
+import com.glintschedule.app.ui.theme.LocalWindowLayoutInfo
 import com.glintschedule.app.ui.theme.PureBottomDock
 import com.glintschedule.app.ui.theme.PureDockItem
 import com.glintschedule.app.ui.theme.PureGlassBackdrop
 import com.glintschedule.app.ui.theme.PureNavigationRail
 import com.glintschedule.app.ui.theme.WindowLayoutClass
+import com.glintschedule.app.ui.theme.WindowLayoutInfo
 import com.glintschedule.app.util.AppShortcutHelper
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
@@ -286,22 +288,27 @@ fun GlintScheduleNavHost(
     val backdropLayer = rememberGraphicsLayer()
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val layoutClass = WindowLayoutClass.fromWidth(maxWidth)
-        val useSideRail = layoutClass == WindowLayoutClass.EXPANDED && showBottomBar
+        val layoutInfo = WindowLayoutInfo.fromSize(maxWidth, maxHeight)
+        val layoutClass = layoutInfo.layoutClass
+        val useSideRail = layoutInfo.useSideRail && showBottomBar
         val effectiveDockVisible = if (useSideRail) false else (!autoHideDock || dockVisible)
 
         CompositionLocalProvider(
             LocalHazeState provides hazeState,
             LocalBackdropLayer provides backdropLayer,
             LocalDockVisible provides effectiveDockVisible,
-            LocalWindowLayoutClass provides layoutClass
+            LocalWindowLayoutClass provides layoutClass,
+            LocalWindowLayoutInfo provides layoutInfo
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
+                // Render unified glass ambient backdrop BEHIND both the NavigationRail and NavHost content
+                PureGlassBackdrop(enabled = liquidGlass)
                 Row(modifier = Modifier.fillMaxSize()) {
                     if (useSideRail) {
                         PureNavigationRail(
                             items = bottomTabs,
                             selectedRoute = currentRoute,
+                            compact = layoutInfo.isShortLandscape,
                             onSelect = { route ->
                                 if (currentRoute != route) {
                                     navController.navigate(route) {
@@ -335,7 +342,6 @@ fun GlintScheduleNavHost(
                                 } else Modifier
                             )
                     ) {
-                        PureGlassBackdrop(enabled = liquidGlass)
                         NavHost(
                     navController = navController,
                     startDestination = "schedule",
@@ -345,7 +351,7 @@ fun GlintScheduleNavHost(
                         val fromIdx = topLevelTabOrder[from]
                         val toIdx = topLevelTabOrder[to]
                         if (fromIdx != null && toIdx != null && fromIdx != toIdx) {
-                            if (layoutClass == WindowLayoutClass.EXPANDED) {
+                            if (layoutInfo.useSideRail) {
                                 // Side NavigationRail switches vertically (top-to-bottom order)
                                 if (motionPreset == MotionPreset.REDUCED) EnterTransition.None
                                 else {
@@ -370,7 +376,7 @@ fun GlintScheduleNavHost(
                         val fromIdx = topLevelTabOrder[from]
                         val toIdx = topLevelTabOrder[to]
                         if (fromIdx != null && toIdx != null && fromIdx != toIdx) {
-                            if (layoutClass == WindowLayoutClass.EXPANDED) {
+                            if (layoutInfo.useSideRail) {
                                 if (motionPreset == MotionPreset.REDUCED) ExitTransition.None
                                 else {
                                     val dir = if (toIdx > fromIdx) -1 else 1
@@ -393,7 +399,7 @@ fun GlintScheduleNavHost(
                         val fromIdx = topLevelTabOrder[from]
                         val toIdx = topLevelTabOrder[to]
                         if (fromIdx != null && toIdx != null && fromIdx != toIdx) {
-                            if (layoutClass == WindowLayoutClass.EXPANDED) {
+                            if (layoutInfo.useSideRail) {
                                 if (motionPreset == MotionPreset.REDUCED) EnterTransition.None
                                 else {
                                     val dir = if (toIdx > fromIdx) 1 else -1
@@ -416,7 +422,7 @@ fun GlintScheduleNavHost(
                         val fromIdx = topLevelTabOrder[from]
                         val toIdx = topLevelTabOrder[to]
                         if (fromIdx != null && toIdx != null && fromIdx != toIdx) {
-                            if (layoutClass == WindowLayoutClass.EXPANDED) {
+                            if (layoutInfo.useSideRail) {
                                 if (motionPreset == MotionPreset.REDUCED) ExitTransition.None
                                 else {
                                     val dir = if (toIdx > fromIdx) -1 else 1

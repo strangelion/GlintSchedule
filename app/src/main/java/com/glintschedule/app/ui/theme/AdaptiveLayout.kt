@@ -9,10 +9,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -31,6 +32,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -52,7 +54,26 @@ enum class WindowLayoutClass {
     }
 }
 
+data class WindowLayoutInfo(
+    val layoutClass: WindowLayoutClass,
+    val isShortLandscape: Boolean,
+    val useSideRail: Boolean,
+    val useTwoPane: Boolean
+) {
+    companion object {
+        fun fromSize(width: Dp, height: Dp): WindowLayoutInfo = WindowLayoutInfo(
+            layoutClass = WindowLayoutClass.fromWidth(width),
+            isShortLandscape = width >= 600.dp && height < 500.dp,
+            useSideRail = width >= 720.dp,
+            useTwoPane = width >= 900.dp && height >= 520.dp
+        )
+    }
+}
+
 val LocalWindowLayoutClass = compositionLocalOf { WindowLayoutClass.COMPACT }
+val LocalWindowLayoutInfo = compositionLocalOf {
+    WindowLayoutInfo(WindowLayoutClass.COMPACT, isShortLandscape = false, useSideRail = false, useTwoPane = false)
+}
 
 /**
  * Centers content with a comfortable reading width on tablets & wide screens
@@ -78,29 +99,33 @@ fun AdaptiveCenteredColumn(
 }
 
 /**
- * Floating vertical glass NavigationRail shown on EXPANDED (>= 840.dp) tablet/desktop screens.
+ * Floating vertical glass NavigationRail shown on wide screens (phone landscape & tablets).
+ * Automatically tightens spacing when compact=true (short phone landscape).
  */
 @Composable
 fun PureNavigationRail(
     items: List<PureDockItem>,
     selectedRoute: String?,
     onSelect: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    compact: Boolean = false
 ) {
     val colors = LocalPureColors.current
     val effect by ThemePrefs.windowEffect.collectAsState()
     val glassStyle by ThemePrefs.liquidGlassStyle.collectAsState()
     val glass = effect != WindowEffectMode.NONE
-    val shape = RoundedCornerShape(26.dp)
+    val shape = RoundedCornerShape(if (compact) 22.dp else 26.dp)
     val railBg = if (glass) {
-        if (colors.isDark) Color(0xFF141B27).copy(alpha = 0.80f) else Color.White.copy(alpha = 0.82f)
+        if (colors.isDark) Color(0xFF141B27).copy(alpha = 0.78f) else Color.White.copy(alpha = 0.80f)
     } else colors.card
 
     Box(
         modifier = modifier
+            .displayCutoutPadding()
             .statusBarsPadding()
-            .padding(start = 12.dp, top = 12.dp, bottom = 12.dp)
-            .width(80.dp)
+            .navigationBarsPadding()
+            .padding(start = 10.dp, top = if (compact) 8.dp else 12.dp, bottom = if (compact) 8.dp else 12.dp)
+            .width(if (compact) 70.dp else 80.dp)
             .fillMaxHeight(),
         contentAlignment = Alignment.Center
     ) {
@@ -119,11 +144,11 @@ fun PureNavigationRail(
                 .border(
                     width = 1.dp,
                     brush = if (glass) liquidGlassRimBrush(colors.isDark, glassStyle)
-                    else androidx.compose.ui.graphics.SolidColor(colors.border),
+                    else SolidColor(colors.border),
                     shape = shape
                 )
-                .padding(vertical = 12.dp, horizontal = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+                .padding(vertical = if (compact) 8.dp else 12.dp, horizontal = if (compact) 5.dp else 6.dp),
+            verticalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             items.forEach { item ->
@@ -139,8 +164,8 @@ fun PureNavigationRail(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(58.dp)
-                        .clip(RoundedCornerShape(18.dp))
+                        .height(if (compact) 46.dp else 58.dp)
+                        .clip(RoundedCornerShape(if (compact) 14.dp else 18.dp))
                         .background(pillBg)
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
@@ -153,15 +178,15 @@ fun PureNavigationRail(
                         imageVector = item.icon,
                         contentDescription = item.label,
                         tint = tint,
-                        modifier = Modifier.size(22.dp)
+                        modifier = Modifier.size(if (compact) 20.dp else 22.dp)
                     )
                     Text(
                         text = item.label,
-                        fontSize = 11.sp,
+                        fontSize = if (compact) 10.sp else 11.sp,
                         fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
                         color = tint,
                         maxLines = 1,
-                        modifier = Modifier.padding(top = 3.dp)
+                        modifier = Modifier.padding(top = if (compact) 2.dp else 3.dp)
                     )
                 }
             }

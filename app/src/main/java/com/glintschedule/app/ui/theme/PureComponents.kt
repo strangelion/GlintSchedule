@@ -249,6 +249,7 @@ fun PureHeaderBar(
         Modifier.background(if (glass) tintColor else colors.canvas)
     }
 
+    val isShortLandscape = LocalWindowLayoutInfo.current.isShortLandscape
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -258,7 +259,7 @@ fun PureHeaderBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(54.dp)
+                .height(if (isShortLandscape) 46.dp else 54.dp)
                 .padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
