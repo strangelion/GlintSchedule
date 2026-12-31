@@ -182,6 +182,12 @@ class McpServerService : Service() {
                 clearApprovalNotifications()
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
+            },
+            onExportSyncSnapshot = {
+                com.glintschedule.app.data.repository.AndroidSyncAdapter.exportSnapshotJson(app.container.repository)
+            },
+            onApplySyncSnapshot = { body ->
+                com.glintschedule.app.data.repository.AndroidSyncAdapter.applySnapshotJson(app.container.repository, body)
             }
         )
 

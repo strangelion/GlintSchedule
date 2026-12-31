@@ -368,7 +368,7 @@ private fun SwipeableTaskCard(
     val scope = rememberCoroutineScope()
 
     val completeThresholdPx = with(density) { 76.dp.toPx() }
-    val revealWidthPx = with(density) { 132.dp.toPx() }
+    val revealWidthPx = with(density) { 144.dp.toPx() }
     val revealTriggerPx = with(density) { 56.dp.toPx() }
     val offsetX = remember(task.id) { Animatable(0f) }
     var crossedRightHaptic by remember(task.id) { mutableStateOf(false) }
@@ -401,88 +401,121 @@ private fun SwipeableTaskCard(
         val curOffset = offsetX.value
         val isDeepDelete = curOffset <= -deepDeletePx
 
-        // Background action layer matching notification-shade swipe affordances
+        // Gap-clipped action reveal (HyperOS / iOS Liquid Glass style) so action pills
+        // never draw underneath or bleed through the translucent glass task card.
         if (curOffset > 1f) {
-            val completeColor = if (task.completed) colors.accent else Color(0xFF16A34A)
-            val ready = curOffset >= completeThresholdPx
-            Row(
-                modifier = Modifier
-                    .matchParentSize()
-                    .background(completeColor.copy(alpha = if (ready) 0.95f else 0.72f), shape)
-                    .padding(horizontal = 18.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Start
-            ) {
-                Icon(
-                    imageVector = if (task.completed) GlintIcons.Refresh else GlintIcons.Check,
-                    contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier.size(19.dp)
-                )
-                Spacer(Modifier.width(7.dp))
-                Text(
-                    text = if (task.completed) "恢复未完成" else "标记完成",
-                    color = Color.White,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
-        } else if (curOffset < -1f) {
-            if (isDeepDelete) {
-                Row(
+            val revealedDp = (with(density) { curOffset.toDp() } - 6.dp).coerceAtLeast(0.dp)
+            if (revealedDp > 2.dp) {
+                val completeColor = if (task.completed) colors.accent else Color(0xFF16A34A)
+                val ready = curOffset >= completeThresholdPx
+                Box(
                     modifier = Modifier
-                        .matchParentSize()
-                        .background(Color(0xFFDC2626), shape)
-                        .padding(horizontal = 18.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.End
+                        .matchParentSize(),
+                    contentAlignment = Alignment.CenterStart
                 ) {
-                    Icon(GlintIcons.Trash, contentDescription = null, tint = Color.White, modifier = Modifier.size(19.dp))
-                    Spacer(Modifier.width(7.dp))
-                    Text("松手删除", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                }
-            } else {
-                Row(
-                    modifier = Modifier
-                        .matchParentSize()
-                        .padding(vertical = 2.dp, horizontal = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.End
-                ) {
-                    Box(
+                    Row(
                         modifier = Modifier
-                            .width(60.dp)
+                            .width(revealedDp)
                             .fillMaxHeight()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(Color(0xFF2563EB))
-                            .clickable {
-                                scope.launch {
-                                    offsetX.animateTo(0f, spring(dampingRatio = 0.85f, stiffness = 460f))
-                                }
-                                onEditTask()
-                            },
-                        contentAlignment = Alignment.Center
+                            .clip(shape)
+                            .background(completeColor.copy(alpha = if (ready) 0.96f else 0.78f))
+                            .padding(horizontal = if (revealedDp >= 52.dp) 12.dp else 0.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
                     ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Icon(GlintIcons.Edit, contentDescription = "编辑", tint = Color.White, modifier = Modifier.size(17.dp))
-                            Text("编辑", color = Color.White, fontSize = 10.5.sp, fontWeight = FontWeight.Medium)
+                        Icon(
+                            imageVector = if (task.completed) GlintIcons.Refresh else GlintIcons.Check,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(19.dp)
+                        )
+                        if (revealedDp >= 52.dp) {
+                            Spacer(Modifier.width(5.dp))
+                            Text(
+                                text = if (task.completed) "恢复" else "完成",
+                                color = Color.White,
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1
+                            )
                         }
                     }
-                    Spacer(Modifier.width(6.dp))
-                    Box(
-                        modifier = Modifier
-                            .width(60.dp)
-                            .fillMaxHeight()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(Color(0xFFDC2626))
-                            .clickable {
-                                onDeleteTask()
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Icon(GlintIcons.Trash, contentDescription = "删除", tint = Color.White, modifier = Modifier.size(17.dp))
-                            Text("删除", color = Color.White, fontSize = 10.5.sp, fontWeight = FontWeight.Medium)
+                }
+            }
+        } else if (curOffset < -1f) {
+            val revealedDp = (with(density) { (-curOffset).toDp() } - 6.dp).coerceAtLeast(0.dp)
+            if (revealedDp > 2.dp) {
+                Box(
+                    modifier = Modifier.matchParentSize(),
+                    contentAlignment = Alignment.CenterEnd
+                ) {
+                    if (isDeepDelete) {
+                        Row(
+                            modifier = Modifier
+                                .width(revealedDp)
+                                .fillMaxHeight()
+                                .clip(shape)
+                                .background(Color(0xFFDC2626))
+                                .padding(horizontal = 16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            Icon(GlintIcons.Trash, contentDescription = null, tint = Color.White, modifier = Modifier.size(19.dp))
+                            Spacer(Modifier.width(7.dp))
+                            Text("松手删除", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                        }
+                    } else {
+                        val showLabels = revealedDp >= 84.dp
+                        Row(
+                            modifier = Modifier
+                                .width(revealedDp)
+                                .fillMaxHeight(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                                    .clip(shape)
+                                    .background(Color(0xFF2563EB))
+                                    .clickable {
+                                        scope.launch {
+                                            offsetX.animateTo(0f, spring(dampingRatio = 0.85f, stiffness = 460f))
+                                        }
+                                        onEditTask()
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Icon(GlintIcons.Edit, contentDescription = "编辑", tint = Color.White, modifier = Modifier.size(17.dp))
+                                    if (showLabels) {
+                                        Text("编辑", color = Color.White, fontSize = 10.5.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+                                    }
+                                }
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                                    .clip(shape)
+                                    .background(Color(0xFFDC2626))
+                                    .clickable { onDeleteTask() },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Icon(GlintIcons.Trash, contentDescription = "删除", tint = Color.White, modifier = Modifier.size(17.dp))
+                                    if (showLabels) {
+                                        Text("删除", color = Color.White, fontSize = 10.5.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+                                    }
+                                }
+                            }
                         }
                     }
                 }

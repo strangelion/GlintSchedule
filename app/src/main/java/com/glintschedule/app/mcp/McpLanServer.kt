@@ -67,13 +67,15 @@ class McpLanServer(
     private val toolEngine: GlintToolEngine,
     val securityGuard: McpSecurityGuard = McpSecurityGuard(),
     val approvalManager: McpApprovalManager = McpApprovalManager(),
-    private val onIdleTimeout: () -> Unit = {}
+    private val onIdleTimeout: () -> Unit = {},
+    private val onExportSyncSnapshot: (suspend () -> String)? = null,
+    private val onApplySyncSnapshot: (suspend (String) -> Result<String>)? = null
 ) {
     companion object {
         private const val MAX_CONCURRENT_CONNS = 8
         private const val SOCKET_TIMEOUT_MS = 10_000
         private const val MAX_HEADER_BYTES = 8 * 1024
-        private const val MAX_BODY_BYTES = 256 * 1024
+        private const val MAX_BODY_BYTES = 2 * 1024 * 1024
 
         private val CELLULAR_PREFIXES = listOf("rmnet", "ccmni", "pdp", "wwan", "v4-rmnet", "clat")
         private val PREFERRED_LAN_PREFIXES = listOf("wlan", "eth", "ap", "rndis", "usb")
@@ -311,9 +313,12 @@ class McpLanServer(
             return
         }
 
-        if (req.method != "POST" || req.path != "/mcp") {
+        val isMcpPost = req.method == "POST" && req.path == "/mcp"
+        val isSyncGet = req.method == "GET" && req.path == "/sync/snapshot"
+        val isSyncPost = req.method == "POST" && req.path == "/sync/apply"
+        if (!isMcpPost && !isSyncGet && !isSyncPost) {
             securityGuard.recordAudit(clientIp, "${req.method} ${req.path}", null, false, "路径或方法不支持")
-            writeHttpResponse(out, 404, "Not Found", """{"error":"Use POST /mcp"}""")
+            writeHttpResponse(out, 404, "Not Found", """{"error":"Use POST /mcp or GET/POST /sync/*"}""")
             return
         }
 
@@ -342,16 +347,21 @@ class McpLanServer(
             return
         }
 
-        // 8. Parse JSON-RPC 2.0 message
-        val root = runCatching { json.parseToJsonElement(req.body).jsonObject }.getOrNull()
-        if (root == null) {
-            securityGuard.recordAudit(clientIp, "JSON_RPC", null, false, "JSON 格式无效")
-            writeJsonRpcError(out, null, -32700, "Parse error")
-            return
-        }
+        // 8. Parse JSON-RPC 2.0 message (for POST /mcp) or prepare sync payload (for /sync/*)
+        val root = if (isMcpPost) {
+            val parsed = runCatching { json.parseToJsonElement(req.body).jsonObject }.getOrNull()
+            if (parsed == null) {
+                securityGuard.recordAudit(clientIp, "JSON_RPC", null, false, "JSON 格式无效")
+                writeJsonRpcError(out, null, -32700, "Parse error")
+                return
+            }
+            parsed
+        } else JsonObject(emptyMap())
 
         val idElem = root["id"]
-        val rpcMethod = (root["method"] as? JsonPrimitive)?.content.orEmpty()
+        val rpcMethod = if (isMcpPost) {
+            (root["method"] as? JsonPrimitive)?.content.orEmpty()
+        } else if (isSyncGet) "sync/snapshot" else "sync/apply"
         val params = root["params"] as? JsonObject ?: JsonObject(emptyMap())
 
         // 9. Compute MAC / SHA-256 device fingerprint & verify trust / on-device pairing approval
@@ -446,6 +456,79 @@ class McpLanServer(
         val writeMode = writeModeProvider()
         val allowWrite = writeMode != McpWriteMode.READ_ONLY
         val allowDelete = allowDeleteProvider()
+
+        if (isSyncGet) {
+            val exporter = onExportSyncSnapshot
+            if (exporter == null) {
+                writeHttpResponse(out, 501, "Not Implemented", """{"error":"Sync export not enabled"}""")
+                return
+            }
+            val payload = exporter()
+            securityGuard.recordAudit(clientIp, "GET /sync/snapshot", fpInfo.fingerprint, true, "导出跨端同步快照 · $deviceName")
+            writeHttpResponse(out, 200, "OK", payload)
+            return
+        }
+
+        if (isSyncPost) {
+            val applier = onApplySyncSnapshot
+            if (applier == null) {
+                writeHttpResponse(out, 501, "Not Implemented", """{"error":"Sync apply not enabled"}""")
+                return
+            }
+            if (!allowWrite) {
+                securityGuard.recordAudit(clientIp, "POST /sync/apply", fpInfo.fingerprint, false, "只读模式已拦截同步回写")
+                writeHttpResponse(out, 403, "Forbidden", """{"error":"Server is in READ_ONLY mode"}""")
+                return
+            }
+            if (!securityGuard.checkRateLimit(clientIp, isWrite = true)) {
+                securityGuard.recordAudit(clientIp, "POST /sync/apply", fpInfo.fingerprint, false, "超出写入限流")
+                writeHttpResponse(out, 429, "Too Many Requests", """{"error":"Write rate limit exceeded"}""")
+                return
+            }
+            if (writeMode == McpWriteMode.ASK_ON_DEVICE) {
+                val decision = approvalManager.requestApproval(
+                    kind = ApprovalKind.TOOL_WRITE,
+                    clientIp = clientIp,
+                    deviceName = deviceName,
+                    fingerprint = fpInfo.fingerprint,
+                    macAddress = fpInfo.macAddress,
+                    macSource = fpInfo.macSource,
+                    toolName = "sync/apply",
+                    summary = "电脑端「$deviceName」请求将合并后的课表与待办回写至手机",
+                    isDestructive = true
+                )
+                if (decision == ApprovalDecision.DENY_AND_BAN) {
+                    securityGuard.banIpImmediately(clientIp)
+                    securityGuard.recordAudit(clientIp, "POST /sync/apply", fpInfo.fingerprint, false, "已拒绝并封禁设备")
+                    writeHttpResponse(out, 403, "Forbidden", """{"error":"Denied and banned"}""")
+                    return
+                }
+                if (decision != ApprovalDecision.ALLOW_ONCE && decision != ApprovalDecision.ALLOW_AND_TRUST) {
+                    securityGuard.recordAudit(clientIp, "POST /sync/apply", fpInfo.fingerprint, false, "手机端拒绝同步回写")
+                    writeHttpResponse(out, 403, "Forbidden", """{"error":"Sync apply denied on device"}""")
+                    return
+                }
+            }
+            val res = applier(req.body)
+            if (res.isSuccess) {
+                val msg = res.getOrDefault("同步完成")
+                securityGuard.recordAudit(clientIp, "POST /sync/apply", fpInfo.fingerprint, true, msg)
+                val okJson = buildJsonObject {
+                    put("ok", true)
+                    put("summary", msg)
+                }.toString()
+                writeHttpResponse(out, 200, "OK", okJson)
+            } else {
+                val errMsg = res.exceptionOrNull()?.message ?: "同步应用失败"
+                securityGuard.recordAudit(clientIp, "POST /sync/apply", fpInfo.fingerprint, false, errMsg)
+                val errJson = buildJsonObject {
+                    put("ok", false)
+                    put("error", errMsg)
+                }.toString()
+                writeHttpResponse(out, 400, "Bad Request", errJson)
+            }
+            return
+        }
 
         when (rpcMethod) {
             "initialize" -> {
